@@ -1,0 +1,51 @@
+name: rentasaas
+ingress:
+  rules:
+    - match:
+        path:
+          prefix: /api
+      component:
+        name: api
+        preserve_path_prefix: true
+    - match:
+        path:
+          prefix: /
+      component:
+        name: frontend
+static_sites:
+  - name: frontend
+    github:
+      repo: yuniet2022/rentasaas
+      branch: main
+      deploy_on_push: false
+    source_dir: /app
+    environment_slug: node-js
+    build_command: npm run build
+    output_dir: dist
+    catchall_document: index.html
+    envs:
+      - key: VITE_API_URL
+        scope: BUILD_TIME
+        value: /api
+services:
+  - name: api
+    github:
+      repo: yuniet2022/rentasaas
+      branch: main
+      deploy_on_push: false
+    source_dir: /backend
+    environment_slug: node-js
+    run_command: npm start
+    http_port: 8080
+    health_check:
+      http_path: /api/health
+    envs:
+      - key: NODE_ENV
+        scope: RUN_TIME
+        value: production
+      - key: TRUST_PROXY_HOPS
+        scope: RUN_TIME
+        value: "1"
+      - key: FRONTEND_URL
+        scope: RUN_TIME
+        value: ${APP_URL}

@@ -1,12 +1,5 @@
 -- Lifty Life Database Schema
 
--- Drop tables if exist
-DROP TABLE IF EXISTS expenses CASCADE;
-DROP TABLE IF EXISTS supplies CASCADE;
-DROP TABLE IF EXISTS bookings CASCADE;
-DROP TABLE IF EXISTS properties CASCADE;
-DROP TABLE IF EXISTS users CASCADE;
-
 -- Users table
 CREATE TABLE users (
     id SERIAL PRIMARY KEY,
@@ -147,70 +140,6 @@ CREATE INDEX idx_payments_provider ON payments(provider);
 CREATE INDEX idx_payments_status ON payments(status);
 CREATE INDEX idx_settings_category ON settings(category);
 
--- Insert default admin user (password: admin123)
-INSERT INTO users (first_name, last_name, email, password, phone, role, avatar)
-VALUES (
-    'Administrador',
-    'LiftyLife',
-    'admin@liftylife.com',
-    '$2a$10$YourHashedPasswordHere', -- Will be updated
-    '+1 (604) 123-4567',
-    'admin',
-    'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=200&q=80'
-);
-
--- Insert sample owner (password: owner123)
-INSERT INTO users (first_name, last_name, email, password, phone, role, avatar)
-VALUES (
-    'Roberto',
-    'Fernández',
-    'owner@liftylife.com',
-    '$2a$10$YourHashedPasswordHere',
-    '+1 (604) 456-7890',
-    'owner',
-    'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=200&q=80'
-);
-
--- Insert sample properties
-INSERT INTO properties (title, description, location, address, category, guests, bedrooms, bathrooms, price_per_night, images, amenities, featured, owner_id)
-VALUES (
-    'El Après | Estudio Village con bañera de hidromasaje',
-    'Hermoso estudio en el corazón de Whistler Village con vistas a las montañas.',
-    'Whistler',
-    '123 Village St, Whistler, BC',
-    'Vida de Montaña',
-    4, 1, 1, 189,
-    ARRAY['https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=800&q=80'],
-    ARRAY['hot-tub', 'kitchen', 'pets', 'wifi'],
-    true,
-    2
-);
-
-INSERT INTO properties (title, description, location, address, category, guests, bedrooms, bathrooms, price_per_night, images, amenities, featured, owner_id)
-VALUES (
-    'Harrison en el lago | Casa junto a la playa',
-    'Casa familiar a pasos del lago Harrison con acceso privado a la playa.',
-    'Harrison & Cascadas',
-    '456 Lakeview Dr, Harrison Hot Springs, BC',
-    'Vida Junto al Lago',
-    4, 1, 1, 145,
-    ARRAY['https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=800&q=80'],
-    ARRAY['kitchen', 'ac', 'washer', 'wifi'],
-    true,
-    2
-);
-
--- Insert sample supplies
-INSERT INTO supplies (property_id, name, category, description, unit_cost, quantity, unit, supplier, is_recurring, frequency)
-VALUES 
-(1, 'Toallas de baño', 'Limpieza', 'Juego de toallas premium', 25.00, 10, 'unidad', 'Costco', true, 'mensual'),
-(1, 'Sábanas king size', 'Limpieza', 'Sábanas de algodón egipcio', 45.00, 4, 'juego', 'Amazon', true, 'trimestral'),
-(1, 'Jabón líquido', 'Amenities', 'Jabón para manos y cuerpo', 8.50, 12, 'botella', 'Walmart', true, 'mensual'),
-(1, 'Papel higiénico', 'Amenities', 'Papel higiénico premium', 15.00, 24, 'rollo', 'Costco', true, 'mensual'),
-(1, 'Detergente', 'Limpieza', 'Detergente para lavadora', 18.00, 6, 'botella', 'Superstore', true, 'mensual'),
-(2, 'Toallas de playa', 'Limpieza', 'Toallas grandes para playa', 20.00, 8, 'unidad', 'Costco', true, 'trimestral'),
-(2, 'Champú y acondicionador', 'Amenities', 'Set de amenities para baño', 12.00, 20, 'set', 'Amazon', true, 'mensual');
-
 -- Default settings
 INSERT INTO settings (key, value, category, description) VALUES
 ('stripe_enabled', 'false', 'payment', 'Habilitar pagos con Stripe'),
@@ -347,34 +276,6 @@ INSERT INTO templates (name, description, preview_image_url, default_primary_col
 ('Cozy', 'Estilo cálido con colores tierra, perfecto para cabañas y montaña', 'https://images.unsplash.com/photo-1518780664697-55e3ad937233?w=400&q=80', '#D97706', '#B45309'),
 ('Beach', 'Colores frescos y azules, ideal para propiedades en playa', 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=400&q=80', '#0EA5E9', '#0284C7'),
 ('Urban', 'Diseño oscuro y elegante para apartamentos urbanos', 'https://images.unsplash.com/photo-1480714378408-67cf0d13bc1b?w=400&q=80', '#1F2937', '#111827');
-
--- Insert sample tenant (Rylax - Chile)
-INSERT INTO tenants (
-    company_name, domain, custom_domain, admin_email, status, payment_status,
-    template_id, primary_color, secondary_color,
-    contact_email, contact_phone, contact_location, instagram_url,
-    payment_currency, webpay_enabled, plan, billing_cycle, monthly_price, max_properties
-) VALUES (
-    'RYLAX',
-    'rylax.localhost',
-    'rylax.com',
-    'rylax@gmail.com',
-    'active',
-    'paid',
-    1,
-    '#E74C3C',
-    '#C0392B',
-    'rylax@gmail.com',
-    '+56956284785',
-    'Santiago de Chile, Chile',
-    'https://www.instagram.com/rylax_ch',
-    'CLP',
-    true,
-    'professional',
-    'monthly',
-    79.00,
-    15
-);
 
 -- Indexes for tenant tables
 CREATE INDEX idx_tenants_domain ON tenants(domain);

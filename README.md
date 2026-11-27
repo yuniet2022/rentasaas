@@ -2,6 +2,8 @@
 
 Sistema completo multi-tenant para gestión de propiedades de alquiler vacacional.
 
+Para DigitalOcean App Platform, consulta la [guia de despliegue](DIGITALOCEAN.md).
+
 ## 🚀 Deploy Rápido (5 minutos)
 
 ### 1. Backend - Railway
@@ -30,7 +32,9 @@ Variable de entorno en Vercel:
 
 ### 3. Base de Datos
 ```bash
-psql $DATABASE_URL -f backend/database.sql
+cd backend
+# Configura DATABASE_URL, ADMIN_EMAIL y ADMIN_PASSWORD en tu entorno.
+npm run db:init
 ```
 
 ## 📁 Estructura del Proyecto

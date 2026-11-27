@@ -68,13 +68,12 @@ PORT=3001
 4. Copia la URL generada (ej: `https://liftylife-api.up.railway.app`)
 
 ### 1.6 Crear Base de Datos
-```bash
-# Conecta a tu base de datos Railway
-# Ve a tu PostgreSQL en Railway → "Connect" → "Public Network"
-# Copia el comando de conexión
+Para una base nueva, configura `DATABASE_URL`, `ADMIN_EMAIL` y `ADMIN_PASSWORD` en tu entorno local. Si el proveedor requiere un certificado CA, configura también `DATABASE_CA_CERT`.
 
-# Ejecuta el script SQL
-psql "postgresql://usuario:password@host:puerto/railway" -f backend/database.sql
+```bash
+cd backend
+npm ci
+npm run db:init
 ```
 
 ---
@@ -149,7 +148,7 @@ Login con credenciales de admin (las creaste en la base de datos).
 - [ ] Backend compila localmente: `cd backend && npm install && npm start`
 - [ ] Frontend compila localmente: `cd app && npm install && npm run build`
 - [ ] Variables de entorno configuradas en Railway
-- [ ] Base de datos creada con `database.sql`
+- [ ] Base de datos inicializada con `npm run db:init`
 - [ ] URL de Railway copiada para Vercel
 
 ---

@@ -11,6 +11,16 @@ const { query } = require('./db');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+if (process.env.NODE_ENV === 'production') {
+  for (const name of ['JWT_SECRET', 'ENCRYPTION_KEY']) {
+    if (!process.env[name] || process.env[name].length < 32) {
+      throw new Error(name + ' must contain at least 32 characters in production');
+    }
+  }
+}
+if (process.env.TRUST_PROXY_HOPS) {
+  app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS));
+}
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key';
 const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || 'your-encryption-key-min-32-chars!!';
 
@@ -1275,205 +1285,6 @@ app.get('/api/health', (req, res) => {
     timestamp: new Date().toISOString(),
     version: '1.0.0'
   });
-});
-
-// ==================== SETUP ENDPOINT (TEMPORAL) ====================
-// Este endpoint es temporal para inicializar la base de datos
-// Después de usarlo, deberías eliminarlo
-
-app.get('/api/setup/init-database', async (req, res) => {
-  try {
-    // Verificar si las tablas ya existen
-    const checkTable = await query("SELECT EXISTS (SELECT FROM information_schema.tables WHERE table_name = 'users')");
-    
-    if (checkTable.rows[0].exists) {
-      return res.json({ 
-        message: 'Database already initialized',
-        status: 'Tables already exist'
-      });
-    }
-    
-    // Crear todas las tablas
-    await query(`
-      CREATE TABLE users (
-        id SERIAL PRIMARY KEY,
-        first_name VARCHAR(100) NOT NULL,
-        last_name VARCHAR(100) NOT NULL,
-        email VARCHAR(255) UNIQUE NOT NULL,
-        password VARCHAR(255) NOT NULL,
-        phone VARCHAR(20),
-        role VARCHAR(20) NOT NULL CHECK (role IN ('admin', 'owner', 'cleaner', 'client')),
-        avatar VARCHAR(500),
-        is_active BOOLEAN DEFAULT true,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
-
-      CREATE TABLE properties (
-        id SERIAL PRIMARY KEY,
-        title VARCHAR(255) NOT NULL,
-        description TEXT,
-        location VARCHAR(255) NOT NULL,
-        address VARCHAR(500),
-        category VARCHAR(100),
-        rating DECIMAL(3,2) DEFAULT 4.5,
-        guests INTEGER DEFAULT 2,
-        bedrooms INTEGER DEFAULT 1,
-        bathrooms INTEGER DEFAULT 1,
-        price_per_night DECIMAL(10,2) NOT NULL,
-        images TEXT[],
-        amenities TEXT[],
-        featured BOOLEAN DEFAULT false,
-        is_active BOOLEAN DEFAULT true,
-        owner_id INTEGER REFERENCES users(id),
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
-
-      CREATE TABLE supplies (
-        id SERIAL PRIMARY KEY,
-        property_id INTEGER REFERENCES properties(id) ON DELETE CASCADE,
-        name VARCHAR(255) NOT NULL,
-        category VARCHAR(100) NOT NULL,
-        description TEXT,
-        unit_cost DECIMAL(10,2) NOT NULL,
-        quantity INTEGER DEFAULT 1,
-        unit VARCHAR(50) DEFAULT 'unidad',
-        supplier VARCHAR(255),
-        purchase_date DATE,
-        is_recurring BOOLEAN DEFAULT false,
-        frequency VARCHAR(50),
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
-
-      CREATE TABLE bookings (
-        id SERIAL PRIMARY KEY,
-        property_id INTEGER REFERENCES properties(id),
-        client_id INTEGER REFERENCES users(id),
-        check_in DATE NOT NULL,
-        check_out DATE NOT NULL,
-        guests INTEGER DEFAULT 1,
-        total_price DECIMAL(10,2) NOT NULL,
-        status VARCHAR(20) DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'pending', 'cancelled', 'completed')),
-        source VARCHAR(20) DEFAULT 'direct' CHECK (source IN ('direct', 'booking', 'airbnb', 'vrbo')),
-        external_id VARCHAR(100),
-        guest_name VARCHAR(255),
-        guest_email VARCHAR(255),
-        guest_phone VARCHAR(20),
-        special_requests TEXT,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
-
-      CREATE TABLE expenses (
-        id SERIAL PRIMARY KEY,
-        property_id INTEGER REFERENCES properties(id),
-        supply_id INTEGER REFERENCES supplies(id),
-        category VARCHAR(100) NOT NULL,
-        description TEXT,
-        amount DECIMAL(10,2) NOT NULL,
-        date DATE NOT NULL,
-        receipt_url VARCHAR(500),
-        created_by INTEGER REFERENCES users(id),
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
-
-      CREATE TABLE cleaner_assignments (
-        id SERIAL PRIMARY KEY,
-        cleaner_id INTEGER REFERENCES users(id),
-        property_id INTEGER REFERENCES properties(id),
-        assigned_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
-
-      CREATE TABLE settings (
-        id SERIAL PRIMARY KEY,
-        key VARCHAR(100) UNIQUE NOT NULL,
-        value TEXT,
-        category VARCHAR(50) NOT NULL,
-        is_encrypted BOOLEAN DEFAULT false,
-        description TEXT,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_by INTEGER REFERENCES users(id)
-      );
-
-      CREATE TABLE payments (
-        id SERIAL PRIMARY KEY,
-        booking_id INTEGER REFERENCES bookings(id) ON DELETE CASCADE,
-        amount DECIMAL(10,2) NOT NULL,
-        currency VARCHAR(3) DEFAULT 'CAD',
-        provider VARCHAR(20) NOT NULL CHECK (provider IN ('stripe', 'paypal', 'cash', 'transfer')),
-        provider_transaction_id VARCHAR(255),
-        status VARCHAR(20) DEFAULT 'pending' CHECK (status IN ('pending', 'completed', 'failed', 'refunded', 'cancelled')),
-        payment_method VARCHAR(50),
-        payment_details JSONB,
-        paid_at TIMESTAMP,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-      );
-
-      CREATE INDEX idx_users_email ON users(email);
-      CREATE INDEX idx_users_role ON users(role);
-      CREATE INDEX idx_properties_owner ON properties(owner_id);
-      CREATE INDEX idx_bookings_property ON bookings(property_id);
-      CREATE INDEX idx_bookings_dates ON bookings(check_in, check_out);
-      CREATE INDEX idx_bookings_status ON bookings(status);
-      CREATE INDEX idx_supplies_property ON supplies(property_id);
-      CREATE INDEX idx_expenses_property ON expenses(property_id);
-      CREATE INDEX idx_expenses_date ON expenses(date);
-      CREATE INDEX idx_payments_booking ON payments(booking_id);
-      CREATE INDEX idx_payments_provider ON payments(provider);
-      CREATE INDEX idx_payments_status ON payments(status);
-      CREATE INDEX idx_settings_category ON settings(category);
-    `);
-
-    // Crear admin
-    const hashedPassword = await bcrypt.hash('admin123', 12);
-    
-    await query(
-      `INSERT INTO users (first_name, last_name, email, password, phone, role, is_active)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      ['Admin', 'Super', 'admin@liftylife.com', hashedPassword, '+1234567890', 'admin', true]
-    );
-
-    // Crear owner
-    const ownerPassword = await bcrypt.hash('owner123', 12);
-    
-    await query(
-      `INSERT INTO users (first_name, last_name, email, password, phone, role, is_active)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      ['Roberto', 'Fernández', 'owner@liftylife.com', ownerPassword, '+1234567890', 'owner', true]
-    );
-
-    // Insertar propiedades de ejemplo
-    await query(`
-      INSERT INTO properties (title, description, location, address, category, guests, bedrooms, bathrooms, price_per_night, images, amenities, featured, owner_id)
-      VALUES 
-      ('El Après | Estudio Village con bañera de hidromasaje', 'Hermoso estudio en el corazón de Whistler Village con vistas a las montañas.', 'Whistler', '123 Village St, Whistler, BC', 'Vida de Montaña', 4, 1, 1, 189, ARRAY['https://images.unsplash.com/photo-1522708323590-d24dbb6b0267?w=800&q=80'], ARRAY['hot-tub', 'kitchen', 'pets', 'wifi'], true, 2),
-      ('Harrison en el lago | Casa junto a la playa', 'Casa familiar a pasos del lago Harrison con acceso privado a la playa.', 'Harrison & Cascadas', '456 Lakeview Dr, Harrison Hot Springs, BC', 'Vida Junto al Lago', 4, 1, 1, 145, ARRAY['https://images.unsplash.com/photo-1512917774080-9991f1c4c750?w=800&q=80'], ARRAY['kitchen', 'ac', 'washer', 'wifi'], true, 2)
-    `);
-
-    // Insertar settings por defecto
-    await query(`
-      INSERT INTO settings (key, value, category, description) VALUES
-      ('stripe_enabled', 'false', 'payment', 'Habilitar pagos con Stripe'),
-      ('paypal_enabled', 'false', 'payment', 'Habilitar pagos con PayPal'),
-      ('webpay_enabled', 'false', 'payment', 'Habilitar pagos con WebPay (Chile)'),
-      ('payment_currency', 'CAD', 'payment', 'Moneda por defecto'),
-      ('payment_tax_rate', '12', 'payment', 'Porcentaje de impuestos')
-    `);
-    
-    res.json({
-      message: 'Database initialized successfully',
-      credentials: {
-        admin: { email: 'admin@liftylife.com', password: 'admin123' },
-        owner: { email: 'owner@liftylife.com', password: 'owner123' }
-      }
-    });
-  } catch (error) {
-    console.error('Database init error:', error);
-    res.status(500).json({ error: 'Failed to initialize database', details: error.message });
-  }
 });
 
 // ==================== CALENDAR ROUTE ====================
