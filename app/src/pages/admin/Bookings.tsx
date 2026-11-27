@@ -7,6 +7,7 @@ import {
   DollarSign,
   MapPin,
 } from 'lucide-react';
+import { paymentStatusLabels } from '@/types/user';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
@@ -225,6 +226,9 @@ export default function BookingsManagement() {
 
                       <div className="flex items-center gap-2 mt-4 pt-4 border-t border-gray-100">
                         <Badge variant="outline">{sourceLabels[booking.source]}</Badge>
+                        <Badge variant="outline">
+                          Pago: {paymentStatusLabels[booking.paymentStatus || ''] || 'Por verificar'}
+                        </Badge>
                         {booking.externalId && (
                           <Badge variant="outline" className="text-gray-500">
                             ID: {booking.externalId}

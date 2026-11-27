@@ -14,11 +14,13 @@ async function initialize() {
   }
 
   const schema = await fs.readFile(path.join(__dirname, 'database.sql'), 'utf8');
+  const whatsappSchema = await fs.readFile(path.join(__dirname, 'migrations/whatsapp-reservations.sql'), 'utf8');
   const passwordHash = await bcrypt.hash(password, 12);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await client.query(schema);
+    await client.query(whatsappSchema);
     await client.query(
       'INSERT INTO users (first_name, last_name, email, password, role) VALUES ($1, $2, $3, $4, $5)',
       ['Admin', 'LiftyLife', email, passwordHash, 'admin']

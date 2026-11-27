@@ -5,9 +5,11 @@ const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const helmet = require('helmet');
 const CryptoJS = require('crypto-js');
+const { createHmac } = require('node:crypto');
 require('dotenv').config();
 
 const { query } = require('./db');
+const bookingWhatsApp = require('./booking-whatsapp');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -40,7 +42,11 @@ const corsOptions = {
 app.use(cors(corsOptions));
 
 // Body Parsing
-app.use(express.json({ limit: '10mb' }));
+const jsonParser = express.json({ limit: '10mb' });
+app.use((req, res, next) => {
+  if (req.method === 'POST' && req.path === '/api/webhooks/stripe') return next();
+  return jsonParser(req, res, next);
+});
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Rate Limiting
@@ -427,7 +433,7 @@ app.get('/api/config/payments', async (req, res) => {
       "SELECT key, value FROM settings WHERE key IN ('stripe_enabled', 'stripe_publishable_key', 'paypal_enabled', 'paypal_client_id', 'paypal_mode', 'webpay_enabled', 'payment_currency', 'payment_tax_rate')"
     );
     
-    const config = {};
+    const config = { whatsapp_booking_enabled: bookingWhatsApp.configured() };
     result.rows.forEach(row => {
       if (row.key === 'stripe_enabled' || row.key === 'paypal_enabled') {
         config[row.key] = row.value === 'true';
@@ -438,6 +444,10 @@ app.get('/api/config/payments', async (req, res) => {
       }
     });
     
+    if (process.env.PAYMENTS_ENABLED === 'false') {
+      Object.assign(config, { stripe_enabled: false, paypal_enabled: false, webpay_enabled: false });
+    }
+
     res.json(config);
   } catch (error) {
     console.error('Get payment config error:', error);
@@ -639,14 +649,26 @@ app.delete('/api/properties/:id', authenticateToken, requireRole(['admin']), asy
 
 // ==================== BOOKING ROUTES ====================
 
-// Get all bookings
+const bookingPaymentStatus = `COALESCE((
+  SELECT status FROM payments WHERE booking_id = b.id
+  ORDER BY (status = 'completed') DESC NULLS LAST, id DESC LIMIT 1
+), 'unpaid')`;
+
+// List bookings visible to the authenticated user.
 app.get('/api/bookings', authenticateToken, async (req, res) => {
   try {
     const result = await query(
-      `SELECT b.*, p.title as property_title, p.location as property_location
+      `SELECT b.*, p.title as property_title, p.location as property_location, ${bookingPaymentStatus} AS payment_status
        FROM bookings b
        JOIN properties p ON b.property_id = p.id
-       ORDER BY b.check_in DESC`
+       WHERE $1 = 'admin'
+          OR ($1 = 'client' AND b.client_id = $2)
+          OR ($1 = 'owner' AND p.owner_id = $2)
+          OR ($1 = 'cleaner' AND EXISTS (
+            SELECT 1 FROM cleaner_assignments WHERE cleaner_id = $2 AND property_id = p.id
+          ))
+       ORDER BY b.check_in DESC`,
+      [req.user.role, req.user.id]
     );
     res.json(result.rows.map(b => ({
       id: b.id,
@@ -659,6 +681,7 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
       guests: b.guests,
       totalPrice: b.total_price,
       status: b.status,
+      paymentStatus: b.payment_status,
       source: b.source,
       externalId: b.external_id,
       guestName: b.guest_name,
@@ -673,13 +696,65 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
   }
 });
 
+const guestLinkKey = createHmac('sha256', JWT_SECRET).update('guest-booking-link').digest();
+const guestLinkAudience = 'guest-booking';
+
+function createGuestToken(id) {
+  return jwt.sign({}, guestLinkKey, {
+    subject: String(id),
+    audience: guestLinkAudience,
+    expiresIn: '7d',
+  });
+}
+
+app.get('/api/guest-booking', async (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  const authorization = req.get('authorization') || '';
+  let bookingId;
+  try {
+    if (!authorization.startsWith('Bearer ')) {
+      throw new Error('Missing guest token');
+    }
+    const token = jwt.verify(authorization.slice(7), guestLinkKey, {
+      audience: guestLinkAudience,
+      algorithms: ['HS256'],
+    });
+    bookingId = token.sub;
+  } catch {
+    return res.status(401).json({ error: 'El enlace no es válido o ha vencido' });
+  }
+
+  try {
+    const result = await query(
+      `SELECT b.guest_name AS "guestName", b.guest_phone AS "guestPhone",
+              b.check_in::text AS "checkIn", b.check_out::text AS "checkOut",
+              p.title AS "propertyName",
+              ${bookingPaymentStatus} AS "paymentStatus"
+       FROM bookings b JOIN properties p ON p.id = b.property_id
+       WHERE b.id = $1 AND b.check_out >= CURRENT_DATE`,
+      [bookingId]
+    );
+    if (!result.rowCount) {
+      return res.status(404).json({ error: 'Reserva no disponible' });
+    }
+    res.json(result.rows[0]);
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Create booking
 app.post('/api/bookings', authenticateToken, async (req, res) => {
   try {
     const {
       propertyId, checkIn, checkOut, guests, totalPrice,
-      guestName, guestEmail, guestPhone, specialRequests, source = 'direct'
+      guestName, guestEmail, guestPhone, specialRequests, source = 'direct', whatsappOptIn
     } = req.body;
+
+    const whatsappRecipient = whatsappOptIn === true ? bookingWhatsApp.recipient(guestPhone) : null;
+    if (whatsappOptIn === true && !whatsappRecipient) {
+      return res.status(400).json({ error: 'Ingresa un teléfono con + y código de país para recibir WhatsApp' });
+    }
 
     // Validate dates
     const checkInDate = new Date(checkIn);
@@ -712,12 +787,17 @@ app.post('/api/bookings', authenticateToken, async (req, res) => {
       return res.status(409).json({ error: 'Property is not available for the selected dates' });
     }
 
-    const result = await query(
-      `INSERT INTO bookings (property_id, client_id, check_in, check_out, guests, total_price, guest_name, guest_email, guest_phone, special_requests, source, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending')
-       RETURNING *`,
-      [propertyId, req.user.id, checkIn, checkOut, guests, totalPrice, guestName, guestEmail, guestPhone, specialRequests, source]
-    );
+    const insertBooking = `INSERT INTO bookings
+      (property_id, client_id, check_in, check_out, guests, total_price, guest_name, guest_email, guest_phone, special_requests, source, status)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending')
+      RETURNING *`;
+    const params = [propertyId, req.user.id, checkIn, checkOut, guests, totalPrice, guestName, guestEmail, guestPhone, specialRequests, source];
+    const result = whatsappRecipient && bookingWhatsApp.configured()
+      ? await query(`WITH booking AS (${insertBooking}), message AS (
+          INSERT INTO booking_whatsapp_messages (booking_id, recipient)
+          SELECT id, $12 FROM booking
+        ) SELECT * FROM booking`, [...params, whatsappRecipient])
+      : await query(insertBooking, params);
 
     const b = result.rows[0];
     res.status(201).json({
@@ -741,6 +821,15 @@ app.post('/api/bookings', authenticateToken, async (req, res) => {
     res.status(500).json({ error: 'Server error' });
   }
 });
+
+// Allow a staging deployment to exercise reservations without creating payments.
+if (process.env.PAYMENTS_ENABLED === 'false') {
+  app.post([
+    '/api/payments/stripe/create-intent',
+    '/api/payments/paypal/create-order',
+    '/api/payments/webpay/create',
+  ], (_req, res) => res.status(503).json({ error: 'Los cobros están deshabilitados' }));
+}
 
 // ==================== STRIPE PAYMENT ROUTES ====================
 
@@ -1287,6 +1376,22 @@ app.get('/api/health', (req, res) => {
   });
 });
 
+app.get('/api/ready', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const { rows: [schema] } = await query(`
+      SELECT to_regclass('users') IS NOT NULL
+         AND to_regclass('bookings') IS NOT NULL
+         AND to_regclass('payments') IS NOT NULL
+         AND to_regclass('settings') IS NOT NULL
+         AND to_regclass('booking_whatsapp_messages') IS NOT NULL AS ready
+    `);
+    res.status(schema.ready ? 200 : 503).json({ status: schema.ready ? 'ready' : 'unavailable' });
+  } catch {
+    res.status(503).json({ status: 'unavailable' });
+  }
+});
+
 // ==================== CALENDAR ROUTE ====================
 
 // Get calendar data for all properties
@@ -1637,6 +1742,7 @@ app.use((err, req, res, next) => {
 // ==================== START SERVER ====================
 
 app.listen(PORT, () => {
+  bookingWhatsApp.start(createGuestToken);
   console.log(`🚀 Lifty Life Server running on port ${PORT}`);
   console.log(`📡 API available at http://localhost:${PORT}/api`);
   console.log(`🔒 Security: Rate limiting enabled`);

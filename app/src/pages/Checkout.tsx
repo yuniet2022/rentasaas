@@ -30,6 +30,7 @@ interface PaymentConfig {
   webpay_enabled?: boolean;
   payment_currency?: string;
   payment_tax_rate?: number;
+  whatsapp_booking_enabled?: boolean;
 }
 
 interface CheckoutData {
@@ -55,6 +56,7 @@ export default function Checkout() {
   const [checkoutData, setCheckoutData] = useState<CheckoutData | null>(null);
   
   // Guest info
+  const [whatsappOptIn, setWhatsAppOptIn] = useState(false);
   const [guestInfo, setGuestInfo] = useState({
     firstName: '',
     lastName: '',
@@ -118,6 +120,7 @@ export default function Checkout() {
         guestName: `${guestInfo.firstName} ${guestInfo.lastName}`,
         guestEmail: guestInfo.email,
         guestPhone: guestInfo.phone,
+        whatsappOptIn: config.whatsapp_booking_enabled && whatsappOptIn,
         specialRequests: guestInfo.specialRequests,
       });
 
@@ -344,6 +347,17 @@ export default function Checkout() {
                     placeholder="+1 (604) 123-4567"
                   />
                 </div>
+                {config.whatsapp_booking_enabled && (
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      className="mt-1"
+                      type="checkbox"
+                      checked={whatsappOptIn}
+                      onChange={(event) => setWhatsAppOptIn(event.target.checked)}
+                    />
+                    Quiero recibir el enlace de mi reserva por WhatsApp en este número.
+                  </label>
+                )}
                 <div>
                   <Label>Solicitudes Especiales</Label>
                   <textarea

@@ -15,7 +15,7 @@ async function fetchAPI(endpoint: string, options: RequestInit = {}) {
   };
 
   const token = getToken();
-  if (token) {
+  if (token && !headers.Authorization) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
@@ -31,6 +31,20 @@ async function fetchAPI(endpoint: string, options: RequestInit = {}) {
 
   return response.json();
 }
+
+export interface GuestBooking {
+  guestName: string | null;
+  guestPhone: string | null;
+  checkIn: string;
+  checkOut: string;
+  propertyName: string;
+  paymentStatus: string;
+}
+
+export const guestBookingAPI = {
+  get: (token: string): Promise<GuestBooking> =>
+    fetchAPI('/guest-booking', { headers: { Authorization: `Bearer ${token}` } }),
+};
 
 // ==================== AUTH API ====================
 
@@ -209,6 +223,7 @@ export const bookingsAPI = {
     guestName: string;
     guestEmail: string;
     guestPhone?: string;
+    whatsappOptIn?: boolean;
     specialRequests?: string;
   }) =>
     fetchAPI('/bookings', {

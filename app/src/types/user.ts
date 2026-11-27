@@ -28,6 +28,15 @@ export interface CleanerSchedule {
   notes?: string;
 }
 
+export const paymentStatusLabels: Record<string, string> = {
+  unpaid: 'Sin pago registrado',
+  pending: 'Pendiente de confirmación',
+  completed: 'Pago registrado',
+  failed: 'Rechazado',
+  refunded: 'Reembolsado',
+  cancelled: 'Cancelado',
+};
+
 export interface Booking {
   id: string;
   propertyId: string | number;
@@ -39,6 +48,7 @@ export interface Booking {
   status: 'confirmed' | 'pending' | 'cancelled' | 'completed';
   source: 'direct' | 'booking' | 'airbnb' | 'vrbo';
   externalId?: string;
+  paymentStatus?: string;
   guestName: string;
   guestEmail: string;
   guestPhone?: string;

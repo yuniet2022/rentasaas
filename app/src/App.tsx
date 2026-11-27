@@ -1,3 +1,4 @@
+import GuestBookingPage from '@/pages/GuestBooking';
 import { useState, useEffect } from 'react';
 import { Toaster } from '@/components/ui/sonner';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
@@ -36,6 +37,7 @@ function getRoute() {
   
   if (path === '/login') return 'login';
   if (path === '/register') return 'register';
+  if (path === '/reserva') return 'guest-booking';
   if (path === '/checkout') return 'checkout';
   if (path === '/super-admin') return 'super-admin';
   if (path.startsWith('/dashboard')) return 'dashboard';
@@ -98,6 +100,7 @@ function AppContent() {
   if (route === 'home') return <HomePage />;
   if (route === 'login') return <Login />;
   if (route === 'register') return <Register />;
+  if (route === 'guest-booking') return <GuestBookingPage />;
   if (route === 'checkout') return <Checkout />;
   if (route === 'super-admin') return <SuperAdmin />;
 

@@ -38,11 +38,14 @@ services:
     run_command: npm start
     http_port: 8080
     health_check:
-      http_path: /api/health
+      http_path: /api/ready
     envs:
       - key: NODE_ENV
         scope: RUN_TIME
         value: production
+      - key: PAYMENTS_ENABLED
+        scope: RUN_TIME
+        value: "false"
       - key: TRUST_PROXY_HOPS
         scope: RUN_TIME
         value: "1"
