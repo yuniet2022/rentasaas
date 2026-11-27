@@ -1,0 +1,11 @@
+**
+!app/
+!app/**
+!backend/
+!backend/**
+!deploy/
+!deploy/docker/
+!deploy/docker/web.nginx
+**/node_modules
+**/dist
+**/.env*

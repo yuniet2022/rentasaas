@@ -1,0 +1,64 @@
+name: rentasaas
+services:
+  web:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      target: web
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      default:
+      proxy:
+        aliases:
+          - rentasaas-web
+    restart: unless-stopped
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+      target: api
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      TRUST_PROXY_HOPS: "2"
+      FRONTEND_URL: https://${RENTASAAS_DOMAIN:?Set RENTASAAS_DOMAIN}
+      PAYMENTS_ENABLED: "false"
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY}
+      DB_HOST: db
+      DB_NAME: rentasaas
+      DB_USER: rentasaas
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/ready').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+    restart: unless-stopped
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: rentasaas
+      POSTGRES_USER: rentasaas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "rentasaas", "-d", "rentasaas"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    restart: unless-stopped
+
+networks:
+  proxy:
+    external: true
+    name: ${CADDY_NETWORK:?Set CADDY_NETWORK}
+
+volumes:
+  postgres:
