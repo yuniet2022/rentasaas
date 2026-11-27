@@ -1,5 +1,7 @@
 # Despliegue de pruebas en DigitalOcean App Platform
 
+Para Ubuntu en una máquina virtual, consulta la [guía de DigitalOcean Droplets](deploy/droplet/README.md).
+
 La especificación usa Node.js 24 y deshabilita la creación de cobros con `PAYMENTS_ENABLED=false`. La pantalla de reservas muestra el estado registrado en la base. El cobro desde un enlace, la conciliación con las pasarelas y la importación de Booking.com siguen pendientes de implementación y validación.
 
 La especificación `.do/app.yaml` compila el sitio React desde `app/` y ejecuta Express desde `backend/`. App Platform sirve ambos en un mismo dominio HTTPS y conserva `/api` al enrutar a Express. Las rutas del frontend, como `/login`, usan `index.html`.

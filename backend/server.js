@@ -1741,7 +1741,7 @@ app.use((err, req, res, next) => {
 
 // ==================== START SERVER ====================
 
-app.listen(PORT, () => {
+app.listen(PORT, process.env.HOST || '0.0.0.0', () => {
   bookingWhatsApp.start(createGuestToken);
   console.log(`🚀 Lifty Life Server running on port ${PORT}`);
   console.log(`📡 API available at http://localhost:${PORT}/api`);
