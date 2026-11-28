@@ -119,29 +119,6 @@ export default function Login() {
             </p>
           </div>
         </div>
-
-        {/* Demo Accounts */}
-        <div className="mt-8 bg-white/5 rounded-2xl p-4 border border-white/10">
-          <p className="text-gray-400 text-sm text-center mb-3">Cuentas de demo:</p>
-          <div className="space-y-2 text-xs">
-            <div className="flex justify-between text-gray-300">
-              <span>Admin:</span>
-              <span className="font-mono">admin@liftylife.com / admin123</span>
-            </div>
-            <div className="flex justify-between text-gray-300">
-              <span>Cleaner:</span>
-              <span className="font-mono">cleaner@liftylife.com / cleaner123</span>
-            </div>
-            <div className="flex justify-between text-gray-300">
-              <span>Client:</span>
-              <span className="font-mono">client@liftylife.com / client123</span>
-            </div>
-            <div className="flex justify-between text-gray-300">
-              <span>Owner:</span>
-              <span className="font-mono">owner@liftylife.com / owner123</span>
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   );
