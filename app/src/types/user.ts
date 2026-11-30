@@ -43,6 +43,7 @@ export const paymentStatusLabels: Record<string, string> = {
 export interface Booking {
   id: string;
   propertyId: string | number;
+  propertyTitle?: string;
   clientId: string | number;
   checkIn: string;
   checkOut: string;

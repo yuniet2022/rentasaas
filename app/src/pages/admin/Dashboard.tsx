@@ -4,11 +4,9 @@ import {
   Calendar,
   DollarSign,
   TrendingUp,
-  Users,
   ArrowUpRight,
   ChevronRight,
   Clock,
-  Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -34,12 +32,7 @@ const statsCards = [
   { key: 'occupancyRate', label: 'Ocupación', icon: TrendingUp, color: 'bg-purple-500', format: 'percent' },
 ];
 
-const recentActivity = [
-  { type: 'booking', message: 'Nueva reserva en El Après Studio', time: 'Hace 5 minutos', icon: Calendar },
-  { type: 'checkin', message: 'Check-in: María González', time: 'Hace 2 horas', icon: Users },
-  { type: 'cleaning', message: 'Limpieza completada: Bahía Tormenta', time: 'Hace 3 horas', icon: Sparkles },
-  { type: 'booking', message: 'Reserva cancelada: Harrison Lake', time: 'Hace 5 horas', icon: Calendar },
-];
+const activityDate = new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' });
 
 export default function AdminDashboard() {
   const { hasRole } = useAuth();
@@ -76,6 +69,12 @@ export default function AdminDashboard() {
     }
     return value.toString();
   };
+
+  const recentActivity = bookings
+    .map(booking => ({ booking, createdAt: new Date(booking.createdAt) }))
+    .filter(({ createdAt }) => Number.isFinite(createdAt.getTime()))
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    .slice(0, 4);
 
   const upcomingBookings = bookings
     .filter(b => b.status === 'confirmed')
@@ -234,20 +233,21 @@ export default function AdminDashboard() {
         {/* Recent Activity */}
         <Card>
           <CardHeader>
-            <CardTitle>Actividad Reciente</CardTitle>
+            <CardTitle>Actividad reciente</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
-              {recentActivity.map((activity, index) => (
-                <div key={index} className="flex items-start gap-4">
+              {recentActivity.length === 0 && <p className="text-sm text-gray-500">Aún no hay reservas registradas.</p>}
+              {recentActivity.map(({ booking, createdAt }) => (
+                <div key={booking.id} className="flex items-start gap-4">
                   <div className="w-10 h-10 rounded-lg bg-gray-100 flex items-center justify-center flex-shrink-0">
-                    <activity.icon className="w-5 h-5 text-gray-600" />
+                    <Calendar className="w-5 h-5 text-gray-600" />
                   </div>
                   <div className="flex-1">
-                    <p className="text-sm text-gray-900">{activity.message}</p>
+                    <p className="text-sm text-gray-900">{booking.propertyTitle ? `Reserva registrada en ${booking.propertyTitle}` : 'Reserva registrada'}</p>
                     <p className="text-xs text-gray-500 flex items-center gap-1 mt-1">
                       <Clock className="w-3 h-3" />
-                      {activity.time}
+                      <time dateTime={createdAt.toISOString()}>{activityDate.format(createdAt)}</time>
                     </p>
                   </div>
                 </div>
