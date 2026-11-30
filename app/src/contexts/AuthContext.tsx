@@ -9,6 +9,7 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<boolean>;
   register: (userData: RegisterData) => Promise<boolean>;
   logout: () => void;
+  updateProfile: (profile: Partial<User>) => void;
   hasRole: (role: UserRole | UserRole[]) => boolean;
 }
 
@@ -77,6 +78,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const updateProfile = (profile: Partial<User>) => {
+    if (!user) return;
+    const updated = { ...user, ...profile };
+    setUser(updated);
+    localStorage.setItem('liftylife_user', JSON.stringify(updated));
+  };
+
   const logout = () => {
     setUser(null);
     setIsAuthenticated(false);
@@ -93,7 +101,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, isAuthenticated, isLoading, login, register, logout, hasRole }}>
+    <AuthContext.Provider value={{ user, isAuthenticated, isLoading, login, register, logout, updateProfile, hasRole }}>
       {children}
     </AuthContext.Provider>
   );

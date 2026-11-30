@@ -27,7 +27,7 @@ import { navigateTo } from '@/navigation';
 import { toast } from 'sonner';
 
 export default function PropertiesManagement() {
-  const { properties, deleteProperty } = useData();
+  const { managedProperties: properties, deleteProperty } = useData();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'inactive'>('all');
 

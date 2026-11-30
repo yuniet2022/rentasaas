@@ -38,7 +38,7 @@ const categories = [
 
 export default function OwnerDashboard() {
   const { user, hasRole } = useAuth();
-  const { properties, bookings, supplies } = useData();
+  const { managedProperties: properties, bookings, supplies } = useData();
   
   const [ownerStats, setOwnerStats] = useState({
     totalProperties: 0,
@@ -58,16 +58,14 @@ export default function OwnerDashboard() {
   }, [hasRole]);
 
   useEffect(() => {
-    // For demo, get properties that belong to the owner (owner_id = 2 from database)
-    // In production, this would filter by the actual owner ID
-    const myPropertyIds = properties.filter(p => p.ownerId === 2 || p.ownerId === 1).map(p => p.id);
+    const myPropertyIds = properties.map(p => String(p.id));
     
     // Filter supplies for owner's properties
     const filteredSupplies = supplies.filter(s => myPropertyIds.includes(String(s.propertyId)));
     setMySupplies(filteredSupplies);
 
     // Calculate stats
-    const myProperties = properties.filter(p => myPropertyIds.includes(p.id));
+    const myProperties = properties;
     const myBookings = bookings.filter(b => myPropertyIds.includes(String(b.propertyId)));
     
     // Calculate booked days
@@ -78,7 +76,7 @@ export default function OwnerDashboard() {
     }, 0);
 
     // Calculate revenue
-    const totalRevenue = myBookings.reduce((sum, b) => sum + b.totalPrice, 0);
+    const totalRevenue = myBookings.reduce((sum, b) => sum + Number(b.totalPrice), 0);
     
     // Calculate expenses from supplies
     const totalExpenses = filteredSupplies.reduce((sum, s) => sum + (s.unitCost * s.quantity), 0);
@@ -124,7 +122,7 @@ export default function OwnerDashboard() {
     return categories.find(c => c.value === category)?.color || '#6b7280';
   };
 
-  const myProperties = properties.filter(p => p.ownerId === 2 || p.ownerId === 1);
+  const myProperties = properties;
 
   return (
     <div className="space-y-6">
@@ -268,14 +266,14 @@ export default function OwnerDashboard() {
           <div className="space-y-4">
             {myProperties.length > 0 ? (
               myProperties.map((property) => {
-                const propertyBookings = bookings.filter(b => b.propertyId === property.id);
-                const propertySupplies = mySupplies.filter(s => s.propertyId === property.id);
+                const propertyBookings = bookings.filter(b => String(b.propertyId) === String(property.id));
+                const propertySupplies = mySupplies.filter(s => String(s.propertyId) === String(property.id));
                 const bookedDays = propertyBookings.reduce((sum, b) => {
                   const checkIn = new Date(b.checkIn);
                   const checkOut = new Date(b.checkOut);
                   return sum + Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
                 }, 0);
-                const totalRevenue = propertyBookings.reduce((sum, b) => sum + b.totalPrice, 0);
+                const totalRevenue = propertyBookings.reduce((sum, b) => sum + Number(b.totalPrice), 0);
                 const totalSuppliesCost = propertySupplies.reduce((sum, s) => sum + (s.unitCost * s.quantity), 0);
 
                 return (
@@ -336,7 +334,7 @@ export default function OwnerDashboard() {
           {mySupplies.length > 0 ? (
             <div className="space-y-6">
               {myProperties.map((property) => {
-                const propertySupplies = mySupplies.filter(s => s.propertyId === property.id);
+                const propertySupplies = mySupplies.filter(s => String(s.propertyId) === String(property.id));
                 if (propertySupplies.length === 0) return null;
 
                 return (
@@ -368,7 +366,7 @@ export default function OwnerDashboard() {
                               ${(supply.unitCost * supply.quantity).toFixed(2)}
                             </p>
                             <p className="text-xs text-gray-500">
-                              ${supply.unitCost.toFixed(2)} c/u
+                              ${Number(supply.unitCost).toFixed(2)} c/u
                             </p>
                             {supply.isRecurring && (
                               <div className="flex items-center gap-1 text-xs text-green-600 mt-1">

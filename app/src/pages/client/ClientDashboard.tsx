@@ -14,7 +14,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useData } from '@/contexts/DataContext';
 import { navigateTo } from '@/navigation';
 
-export default function ClientDashboard() {
+export default function ClientDashboard({ allBookings = false }: { allBookings?: boolean }) {
   const { user, hasRole } = useAuth();
   const { bookings, properties } = useData();
 
@@ -24,7 +24,7 @@ export default function ClientDashboard() {
     }
   }, [hasRole]);
 
-  const myBookings = bookings.filter((b) => b.clientId === user?.id || b.guestEmail === user?.email);
+  const myBookings = bookings.filter((b) => String(b.clientId) === String(user?.id));
   const upcomingBookings = myBookings.filter(
     (b) => b.status === 'confirmed' && new Date(b.checkIn) >= new Date()
   );
@@ -32,11 +32,13 @@ export default function ClientDashboard() {
     (b) => b.status === 'completed' || new Date(b.checkOut) < new Date()
   );
 
+  const displayedBookings = allBookings ? myBookings : upcomingBookings.slice(0, 3);
+
   return (
     <div className="space-y-6">
       {/* Welcome */}
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">¡Bienvenido, {user?.firstName}!</h1>
+        <h1 className="text-2xl font-bold text-gray-900">¡Hola, {user?.firstName}!</h1>
         <p className="text-gray-500">Gestiona tus reservas y favoritos</p>
       </div>
 
@@ -100,20 +102,20 @@ export default function ClientDashboard() {
       <Card>
         <CardContent className="p-6">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-semibold text-gray-900">Próximas Estadías</h2>
-            <Button
+            <h2 className="text-lg font-semibold text-gray-900">{allBookings ? 'Mis reservas' : 'Próximas estadías'}</h2>
+            {!allBookings && <Button
               variant="ghost"
               size="sm"
               onClick={() => navigateTo('/dashboard/my-bookings')}
             >
               Ver todas
-            </Button>
+            </Button>}
           </div>
 
           <div className="space-y-4">
-            {upcomingBookings.length > 0 ? (
-              upcomingBookings.slice(0, 3).map((booking) => {
-                const property = properties.find((p) => p.id === booking.propertyId);
+            {displayedBookings.length > 0 ? (
+              displayedBookings.map((booking) => {
+                const property = properties.find((p) => String(p.id) === String(booking.propertyId));
                 return (
                   <div
                     key={booking.id}
@@ -144,7 +146,7 @@ export default function ClientDashboard() {
                     </div>
                     <div className="text-right">
                       <p className="text-lg font-bold text-teal-600">${booking.totalPrice}</p>
-                      <Badge className="bg-green-500">Confirmada</Badge>
+                      <Badge>{{ confirmed: 'Confirmada', pending: 'Pendiente', cancelled: 'Cancelada', completed: 'Completada' }[booking.status]}</Badge>
                     </div>
                   </div>
                 );
@@ -152,7 +154,7 @@ export default function ClientDashboard() {
             ) : (
               <div className="text-center py-8">
                 <Home className="w-12 h-12 text-gray-300 mx-auto mb-3" />
-                <p className="text-gray-600">No tienes reservas próximas</p>
+                <p className="text-gray-600">{allBookings ? 'Todavía no tienes reservas' : 'No tienes reservas próximas'}</p>
                 <Button
                   onClick={() => navigateTo('/')}
                   className="mt-4 bg-teal-600 hover:bg-teal-700"

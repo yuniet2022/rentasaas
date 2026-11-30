@@ -1,9 +1,11 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { propertiesAPI, suppliesAPI, bookingsAPI, statsAPI } from '@/services/api';
+import { useAuth } from '@/contexts/AuthContext';
+import { authAPI, propertiesAPI, suppliesAPI, bookingsAPI, statsAPI } from '@/services/api';
 import type { Property, Booking, Supply, DashboardStats, OwnerStats } from '@/types/user';
 
 interface DataContextType {
   properties: Property[];
+  managedProperties: Property[];
   bookings: Booking[];
   supplies: Supply[];
   stats: DashboardStats;
@@ -46,13 +48,34 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [stats, setStats] = useState<DashboardStats>(defaultStats);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Fetch all data on mount
+  const { user } = useAuth();
+  const userId = user?.id;
+  const role = user?.role;
+  const mustChangePassword = user?.mustChangePassword;
+  const [managedProperties, setManagedProperties] = useState<Property[]>([]);
+
   useEffect(() => {
     fetchProperties();
-    fetchBookings();
-    fetchSupplies();
-    fetchStats();
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    setBookings([]);
+    setSupplies([]);
+    setManagedProperties([]);
+    setStats(defaultStats);
+    if (userId && !mustChangePassword) {
+      bookingsAPI.getAll().then(data => { if (active) setBookings(data); }).catch(console.error);
+      if (role === 'owner' || role === 'cleaner' || role === 'admin') {
+        authAPI.managedProperties().then(data => { if (active) setManagedProperties(data); }).catch(console.error);
+      }
+      if (role === 'admin' || role === 'owner' || role === 'cleaner') {
+        suppliesAPI.getAll().then(data => { if (active) setSupplies(data); }).catch(console.error);
+      }
+      if (role === 'admin') statsAPI.getDashboard().then(data => { if (active) setStats(data); }).catch(console.error);
+    }
+    return () => { active = false; };
+  }, [userId, role, mustChangePassword]);
 
   // ==================== PROPERTIES ====================
 
@@ -72,6 +95,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     try {
       const newProperty = await propertiesAPI.create(property);
       setProperties(prev => [...prev, newProperty]);
+      setManagedProperties(prev => [...prev, newProperty]);
     } catch (error) {
       console.error('Error adding property:', error);
       throw error;
@@ -81,7 +105,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const updateProperty = async (id: string, updates: Partial<Property>) => {
     try {
       const updated = await propertiesAPI.update(id, updates);
-      setProperties(prev => prev.map(p => p.id === id ? { ...p, ...updated } : p));
+      setProperties(prev => prev.map(p => String(p.id) === String(id) ? { ...p, ...updated } : p));
+      setManagedProperties(prev => prev.map(p => String(p.id) === String(id) ? { ...p, ...updated } : p));
     } catch (error) {
       console.error('Error updating property:', error);
       throw error;
@@ -91,7 +116,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const deleteProperty = async (id: string) => {
     try {
       await propertiesAPI.delete(id);
-      setProperties(prev => prev.filter(p => p.id !== id));
+      setProperties(prev => prev.filter(p => String(p.id) !== String(id)));
+      setManagedProperties(prev => prev.filter(p => String(p.id) !== String(id)));
     } catch (error) {
       console.error('Error deleting property:', error);
       throw error;
@@ -207,6 +233,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   return (
     <DataContext.Provider value={{
       properties,
+      managedProperties,
       bookings,
       supplies,
       stats,

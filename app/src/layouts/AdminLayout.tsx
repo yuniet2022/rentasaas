@@ -25,10 +25,11 @@ const adminNavItems = [
   { icon: Home, label: 'Propiedades', href: '/dashboard/properties' },
   { icon: Calendar, label: 'Reservas', href: '/dashboard/bookings' },
   { icon: ExternalLink, label: 'Booking.com', href: '/dashboard/booking-com' },
-  { icon: Users, label: 'Clientes', href: '/dashboard/clients' },
+  { icon: Users, label: 'Usuarios', href: '/dashboard/clients' },
   { icon: Sparkles, label: 'Limpieza', href: '/dashboard/cleaning' },
   { icon: Package, label: 'Insumos', href: '/dashboard/supplies' },
   { icon: Settings, label: 'Configuración', href: '/dashboard/settings' },
+  { icon: Users, label: 'Mi perfil', href: '/dashboard/profile' },
 ];
 
 const cleanerNavItems = [
@@ -50,6 +51,7 @@ const ownerNavItems = [
   { icon: Home, label: 'Mis Propiedades', href: '/dashboard/my-properties' },
   { icon: DollarSign, label: 'Ingresos', href: '/dashboard/income' },
   { icon: Package, label: 'Gastos', href: '/dashboard/expenses' },
+  { icon: Users, label: 'Equipo de limpieza', href: '/dashboard/team' },
   { icon: Settings, label: 'Configuración', href: '/dashboard/settings' },
 ];
 
@@ -139,17 +141,21 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
         {/* User Info */}
         <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-white/10">
           <div className={`flex items-center gap-3 ${!isSidebarOpen && 'justify-center'}`}>
-            <img
-              src={user?.avatar || 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&q=80'}
-              alt={user?.firstName}
-              className="w-10 h-10 rounded-full object-cover"
-            />
+            <button type="button" className="shrink-0" aria-label="Mi perfil" onClick={() => navigateTo('/dashboard/profile')}>
+              {user?.avatar ? (
+                <img src={user.avatar} alt="" className="w-10 h-10 rounded-full object-cover" />
+              ) : (
+                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-teal-800 text-sm font-semibold">
+                  {user?.firstName?.[0]}{user?.lastName?.[0]}
+                </span>
+              )}
+            </button>
             {isSidebarOpen && (
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium truncate">
                   {user?.firstName} {user?.lastName}
                 </p>
-                <p className="text-xs text-gray-400 capitalize">{user?.role}</p>
+                <p className="text-xs text-gray-400 capitalize">{user && { admin: 'Administrador', owner: 'Dueño', client: 'Cliente', cleaner: 'Limpieza' }[user.role]}</p>
               </div>
             )}
           </div>

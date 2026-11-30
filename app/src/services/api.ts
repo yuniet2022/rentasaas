@@ -46,9 +46,32 @@ export const guestBookingAPI = {
     fetchAPI('/guest-booking', { headers: { Authorization: `Bearer ${token}` } }),
 };
 
+export interface TeamCleaner {
+  id: number;
+  firstName: string;
+  lastName: string;
+  email: string;
+  propertyIds: number[];
+}
+
+export const teamAPI = {
+  list: (): Promise<TeamCleaner[]> => fetchAPI('/team/cleaners'),
+  create: (data: { firstName: string; lastName: string; email: string; propertyIds: number[] }): Promise<{ temporaryPassword: string }> =>
+    fetchAPI('/team/cleaners', { method: 'POST', body: JSON.stringify(data) }),
+  resetPassword: (id: number): Promise<{ temporaryPassword: string }> =>
+    fetchAPI(`/team/cleaners/${id}/temporary-password`, { method: 'PUT' }),
+  assign: (id: number, propertyIds: number[]) =>
+    fetchAPI(`/team/cleaners/${id}/assignments`, { method: 'PUT', body: JSON.stringify({ propertyIds }) }),
+};
+
 // ==================== AUTH API ====================
 
 export const authAPI = {
+  managedProperties: () => fetchAPI('/account/properties'),
+  updateProfile: (data: { firstName: string; lastName: string; phone: string; avatar?: string | null }) =>
+    fetchAPI('/account/profile', { method: 'PUT', body: JSON.stringify(data) }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    fetchAPI('/account/password', { method: 'PUT', body: JSON.stringify({ currentPassword, newPassword }) }),
   login: (email: string, password: string) =>
     fetchAPI('/auth/login', {
       method: 'POST',
@@ -125,7 +148,7 @@ export const propertiesAPI = {
     images: string[];
     amenities: string[];
     featured: boolean;
-    ownerId?: number;
+    ownerId?: number | null;
   }) =>
     fetchAPI('/properties', {
       method: 'POST',
@@ -146,7 +169,7 @@ export const propertiesAPI = {
     amenities: string[];
     featured: boolean;
     isActive: boolean;
-    ownerId: number;
+    ownerId: number | null;
   }>) =>
     fetchAPI(`/properties/${id}`, {
       method: 'PUT',

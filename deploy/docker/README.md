@@ -24,3 +24,13 @@ reservas.example.com {
 Una vez que el DNS apunte al Droplet, valida la configuración completa con `caddy validate` y aplícala con `caddy reload` desde el contenedor de Caddy. Conserva los bloques existentes. Comprueba el sitio de LeadHub y después `/login` y `/api/ready` bajo el nuevo dominio.
 
 Los cobros quedan deshabilitados para esta instalación de pruebas.
+
+## Actualizar una instalación existente con perfiles y equipos
+
+Aplica la migración antes de reconstruir los servicios. En una instalación nueva, `npm run db:init` ya la ejecuta.
+
+```bash
+docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
+  < ../../backend/migrations/account-profiles.sql
+docker compose up -d --build --wait
+```

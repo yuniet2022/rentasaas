@@ -6,6 +6,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import type { User } from '@/types/user';
+import { usersAPI } from '@/services/api';
 import { useData } from '@/contexts/DataContext';
 import { navigateTo } from '@/navigation';
 import { toast } from 'sonner';
@@ -28,6 +30,9 @@ const categories = [
   'Vida Junto al Lago',
   'Vida de Surf',
   'Vida Urbana',
+  'Casa',
+  'Hotel',
+  'Restaurante',
 ];
 
 export default function PropertyForm() {
@@ -35,7 +40,7 @@ export default function PropertyForm() {
   const id = path.includes('/edit') ? path.split('/')[3] : null;
   const isEditing = Boolean(id);
   
-  const { properties, addProperty, updateProperty } = useData();
+  const { managedProperties: properties, addProperty, updateProperty } = useData();
 
   const [formData, setFormData] = useState({
     title: '',
@@ -51,13 +56,19 @@ export default function PropertyForm() {
     amenities: [] as string[],
     featured: false,
     isActive: true,
+    ownerId: null as number | null,
   });
 
+  const [owners, setOwners] = useState<User[]>([]);
+  useEffect(() => {
+    usersAPI.getAll().then((users: User[]) => setOwners(users.filter(user => user.role === 'owner')))
+      .catch(() => toast.error('No se pudieron cargar los dueños'));
+  }, []);
   const [newImageUrl, setNewImageUrl] = useState('');
 
   useEffect(() => {
     if (isEditing && id) {
-      const property = properties.find((p) => p.id === id);
+      const property = properties.find((p) => String(p.id) === id);
       if (property) {
         setFormData({
           title: property.title,
@@ -73,12 +84,13 @@ export default function PropertyForm() {
           amenities: property.amenities,
           featured: property.featured,
           isActive: property.isActive,
+          ownerId: property.ownerId == null ? null : Number(property.ownerId),
         });
       }
     }
   }, [id, isEditing, properties]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (formData.images.length === 0) {
@@ -86,23 +98,18 @@ export default function PropertyForm() {
       return;
     }
 
-    if (isEditing && id) {
-      updateProperty(id, {
-        ...formData,
-        rating: 4.5,
-      });
-      toast.success('Propiedad actualizada');
-    } else {
-      addProperty({
-        ...formData,
-        rating: 4.5,
-        assignedCleaners: [],
-        bookingIds: [],
-      });
-      toast.success('Propiedad creada');
+    try {
+      if (isEditing && id) {
+        await updateProperty(id, { ...formData, rating: 4.5 });
+        toast.success('Propiedad actualizada');
+      } else {
+        await addProperty({ ...formData, rating: 4.5, assignedCleaners: [], bookingIds: [] });
+        toast.success('Propiedad creada');
+      }
+      navigateTo('/dashboard/properties');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo guardar el activo');
     }
-
-    navigateTo('/dashboard/properties');
   };
 
   const addImage = () => {
@@ -146,6 +153,13 @@ export default function PropertyForm() {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
+        <label className="block text-sm">Dueño del activo
+          <select className="mt-1 block w-full rounded-md border bg-white p-2" value={formData.ownerId ?? ''}
+            onChange={event => setFormData(previous => ({ ...previous, ownerId: event.target.value ? Number(event.target.value) : null }))}>
+            <option value="">Sin dueño asignado</option>
+            {owners.map(owner => <option key={owner.id} value={owner.id}>{owner.firstName} {owner.lastName}</option>)}
+          </select>
+        </label>
         <div className="grid lg:grid-cols-3 gap-6">
           {/* Main Info */}
           <div className="lg:col-span-2 space-y-6">

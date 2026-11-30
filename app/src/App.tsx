@@ -1,3 +1,6 @@
+import Accounts from '@/pages/admin/Accounts';
+import AccountSettings from '@/pages/AccountSettings';
+import OwnerTeam from '@/pages/owner/OwnerTeam';
 import GuestBookingPage from '@/pages/GuestBooking';
 import { useState, useEffect } from 'react';
 import { Toaster } from '@/components/ui/sonner';
@@ -54,6 +57,8 @@ function getDashboardRoute() {
   if (path.includes('/cleaning')) return 'cleaning';
   if (path.includes('/supplies')) return 'supplies';
   if (path.includes('/clients')) return 'clients';
+  if (path.includes('/profile')) return 'profile';
+  if (path.includes('/team')) return 'team';
   if (path.includes('/settings')) return 'settings';
   if (path.includes('/schedule')) return 'schedule';
   if (path.includes('/my-properties')) return 'my-properties';
@@ -71,7 +76,7 @@ export function navigateTo(path: string) {
 }
 
 function AppContent() {
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, isLoading, user } = useAuth();
   const [route, setRoute] = useState(getRoute());
   const [dashboardRoute, setDashboardRoute] = useState(getDashboardRoute());
 
@@ -84,6 +89,8 @@ function AppContent() {
     window.addEventListener('popstate', handleRouteChange);
     return () => window.removeEventListener('popstate', handleRouteChange);
   }, []);
+
+  if (isLoading && ['dashboard', 'super-admin', 'login'].includes(route)) return null;
 
   // Protected route check
   if (route === 'dashboard' && !isAuthenticated) {
@@ -102,7 +109,7 @@ function AppContent() {
   if (route === 'register') return <Register />;
   if (route === 'guest-booking') return <GuestBookingPage />;
   if (route === 'checkout') return <Checkout />;
-  if (route === 'super-admin') return <SuperAdmin />;
+  if (route === 'super-admin') return user?.role === 'admin' ? <SuperAdmin /> : <Login />;
 
   // Render dashboard
   if (route === 'dashboard') {
@@ -115,56 +122,36 @@ function AppContent() {
 
       switch (dashboardRoute) {
         case 'properties':
-          return isAdmin ? <PropertiesManagement /> : <AdminDashboard />;
+          return isAdmin ? <PropertiesManagement /> : <AccountSettings />;
         case 'properties-new':
-          return isAdmin ? <PropertyForm /> : <AdminDashboard />;
+          return isAdmin ? <PropertyForm /> : <AccountSettings />;
         case 'properties-edit':
-          return isAdmin ? <PropertyForm /> : <AdminDashboard />;
+          return isAdmin ? <PropertyForm /> : <AccountSettings />;
         case 'bookings':
-          return isAdmin ? <BookingsManagement /> : <AdminDashboard />;
+          return isAdmin ? <BookingsManagement /> : <AccountSettings />;
         case 'booking-com':
-          return isAdmin ? <BookingComIntegration /> : <AdminDashboard />;
+          return isAdmin ? <BookingComIntegration /> : <AccountSettings />;
         case 'cleaning':
-          return isAdmin ? <CleaningManagement /> : <AdminDashboard />;
+          return isAdmin ? <CleaningManagement /> : <AccountSettings />;
         case 'supplies':
-          return isAdmin ? <SuppliesManagement /> : <AdminDashboard />;
+          return isAdmin ? <SuppliesManagement /> : <AccountSettings />;
         case 'clients':
-          return isAdmin ? (
-            <div className="p-8 text-center">
-              <h2 className="text-2xl font-bold text-gray-900">Clientes</h2>
-              <p className="text-gray-500 mt-2">Gestión de clientes - Próximamente</p>
-            </div>
-          ) : (
-            <AdminDashboard />
-          );
+          return isAdmin ? <Accounts /> : <AccountSettings />;
+        case 'profile':
+          return <AccountSettings />;
         case 'settings':
-          return isAdmin ? <SettingsManagement /> : (
-            <div className="p-8 text-center">
-              <h2 className="text-2xl font-bold text-gray-900">Configuración</h2>
-              <p className="text-gray-500 mt-2">Configuración de cuenta - Próximamente</p>
-            </div>
-          );
+          return isAdmin ? <SettingsManagement /> : <AccountSettings />;
+        case 'expenses':
+        case 'income':
+          return isOwner ? <OwnerDashboard /> : <AccountSettings />;
+        case 'team':
+          return isOwner ? <OwnerTeam /> : <AccountSettings />;
         case 'schedule':
-          return (
-            <div className="p-8 text-center">
-              <h2 className="text-2xl font-bold text-gray-900">Mi Horario</h2>
-              <p className="text-gray-500 mt-2">Calendario de limpiezas - Próximamente</p>
-            </div>
-          );
+          return isCleaner ? <CleanerDashboard /> : <AccountSettings />;
         case 'my-properties':
-          return (
-            <div className="p-8 text-center">
-              <h2 className="text-2xl font-bold text-gray-900">Mis Propiedades</h2>
-              <p className="text-gray-500 mt-2">Propiedades asignadas - Próximamente</p>
-            </div>
-          );
+          return isOwner ? <OwnerDashboard /> : isCleaner ? <CleanerDashboard /> : <AccountSettings />;
         case 'my-bookings':
-          return (
-            <div className="p-8 text-center">
-              <h2 className="text-2xl font-bold text-gray-900">Mis Reservas</h2>
-              <p className="text-gray-500 mt-2">Historial de reservas - Próximamente</p>
-            </div>
-          );
+          return isClient ? <ClientDashboard allBookings /> : <AccountSettings />;
         case 'favorites':
           return (
             <div className="p-8 text-center">
@@ -184,7 +171,7 @@ function AppContent() {
 
     return (
       <AdminLayout>
-        {renderDashboardContent()}
+        {user?.mustChangePassword ? <AccountSettings /> : renderDashboardContent()}
       </AdminLayout>
     );
   }

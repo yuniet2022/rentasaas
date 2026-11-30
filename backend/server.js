@@ -5,10 +5,10 @@ const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const helmet = require('helmet');
 const CryptoJS = require('crypto-js');
-const { createHmac } = require('node:crypto');
+const { createHmac, randomBytes } = require('node:crypto');
 require('dotenv').config();
 
-const { query } = require('./db');
+const { query, pool } = require('./db');
 const bookingWhatsApp = require('./booking-whatsapp');
 
 const app = express();
@@ -90,21 +90,33 @@ const decrypt = (ciphertext) => {
 };
 
 // Authentication middleware
-const authenticateToken = (req, res, next) => {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+const authenticateToken = async (req, res, next) => {
+  const token = req.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
+  if (!token) return res.status(401).json({ error: 'Access token required' });
 
-  if (!token) {
-    return res.status(401).json({ error: 'Access token required' });
+  let user;
+  try {
+    user = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+  } catch {
+    return res.status(403).json({ error: 'Invalid or expired token' });
   }
 
-  jwt.verify(token, JWT_SECRET, (err, user) => {
-    if (err) {
-      return res.status(403).json({ error: 'Invalid or expired token' });
+  try {
+    const { rows: [account] } = await query(
+      'SELECT role,session_version,temporary_password_expires_at FROM users WHERE id=$1 AND is_active', [user.id]
+    );
+    if (!account || account.session_version !== (user.sessionVersion ?? 0) ||
+        account.role !== user.role || Boolean(account.temporary_password_expires_at) !== Boolean(user.temporary)) {
+      return res.status(403).json({ error: 'Vuelve a iniciar sesión' });
+    }
+    if (user.temporary && !(req.method === 'PUT' && req.path === '/api/account/password')) {
+      return res.status(403).json({ error: 'Cambia tu contraseña temporal para continuar' });
     }
     req.user = user;
     next();
-  });
+  } catch (error) {
+    next(error);
+  }
 };
 
 // Role-based authorization
@@ -210,10 +222,15 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
+    const temporary = !!user.temporary_password_expires_at;
+    if (temporary && new Date(user.temporary_password_expires_at) <= new Date()) {
+      return res.status(401).json({ error: 'La contraseña temporal venció. Contacta a tu encargado.' });
+    }
+
     const token = jwt.sign(
-      { id: user.id, email: user.email, role: user.role },
+      { id: user.id, email: user.email, role: user.role, temporary, sessionVersion: user.session_version },
       JWT_SECRET,
-      { expiresIn: '7d' }
+      { expiresIn: temporary ? '15m' : '7d' }
     );
 
     res.json({
@@ -225,7 +242,8 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
         email: user.email,
         phone: user.phone,
         role: user.role,
-        avatar: user.avatar
+        avatar: user.avatar,
+        mustChangePassword: temporary
       }
     });
   } catch (error) {
@@ -300,6 +318,14 @@ app.post('/api/users', authenticateToken, requireRole(['admin']), async (req, re
       return res.status(400).json({ error: 'Can only create owner or cleaner roles' });
     }
 
+    if (typeof firstName !== 'string' || !firstName.trim() || firstName.length > 100 ||
+        typeof lastName !== 'string' || !lastName.trim() || lastName.length > 100 ||
+        typeof email !== 'string' || email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
+        (phone != null && (typeof phone !== 'string' || phone.length > 20)) ||
+        typeof password !== 'string' || password.length < 12 || Buffer.byteLength(password) > 72) {
+      return res.status(400).json({ error: 'Revisa los datos de la cuenta y usa una contraseña de 12 caracteres o más' });
+    }
+
     const existing = await query('SELECT * FROM users WHERE email = $1', [email.toLowerCase().trim()]);
     if (existing.rows.length > 0) {
       return res.status(400).json({ error: 'Email already registered' });
@@ -351,6 +377,180 @@ app.get('/api/users', authenticateToken, requireRole(['admin']), async (req, res
   } catch (error) {
     console.error('Get users error:', error);
     res.status(500).json({ error: 'Server error' });
+  }
+});
+
+app.put('/api/account/profile', authenticateToken, async (req, res, next) => {
+  const { firstName, lastName, phone, avatar } = req.body;
+  if (typeof firstName !== 'string' || !firstName.trim() || firstName.length > 100 ||
+      typeof lastName !== 'string' || !lastName.trim() || lastName.length > 100 ||
+      typeof phone !== 'string' || phone.length > 20 ||
+      (avatar !== undefined && avatar !== null && (typeof avatar !== 'string' || avatar.length > 350000 ||
+        !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(avatar)))) {
+    return res.status(400).json({ error: 'Revisa el nombre, teléfono y la foto de perfil' });
+  }
+  try {
+    const result = await query(
+      `UPDATE users SET first_name=$2,last_name=$3,phone=$4,avatar=CASE WHEN $6::boolean THEN $5 ELSE avatar END,updated_at=now()
+       WHERE id=$1 AND is_active RETURNING first_name AS "firstName",last_name AS "lastName",phone,avatar`,
+      [req.user.id, firstName.trim(), lastName.trim(), phone.trim(), avatar ?? null, avatar !== undefined]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Cuenta no disponible' });
+    res.json(result.rows[0]);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.put('/api/account/password', authenticateToken, async (req, res, next) => {
+  const { currentPassword, newPassword } = req.body;
+  if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' ||
+      newPassword.length < 12 || Buffer.byteLength(newPassword) > 72 || currentPassword === newPassword) {
+    return res.status(400).json({ error: 'Usa una contraseña nueva de 12 caracteres o más, hasta 72 bytes' });
+  }
+  try {
+    const { rows: [user] } = await query(
+      'SELECT password FROM users WHERE id=$1 AND is_active AND ($2::boolean = false OR temporary_password_expires_at > now())',
+      [req.user.id, req.user.temporary === true]
+    );
+    if (!user || !(await bcrypt.compare(currentPassword, user.password))) {
+      return res.status(403).json({ error: 'La contraseña actual es incorrecta o venció' });
+    }
+
+    const hash = await bcrypt.hash(newPassword, 12);
+    const result = await query(
+      'UPDATE users SET password=$2,temporary_password_expires_at=NULL,session_version=session_version+1,updated_at=now() WHERE id=$1 AND password=$3',
+      [req.user.id, hash, user.password]
+    );
+    if (!result.rowCount) return res.status(409).json({ error: 'Vuelve a iniciar sesión' });
+    res.json({ updated: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/team/cleaners', authenticateToken, requireRole(['owner']), async (req, res, next) => {
+  try {
+    const { rows } = await query(
+      `SELECT u.id,u.first_name AS "firstName",u.last_name AS "lastName",u.email,
+              ARRAY(SELECT a.property_id FROM cleaner_assignments a JOIN properties p ON p.id=a.property_id
+                    WHERE a.cleaner_id=u.id AND p.owner_id=$1 ORDER BY a.property_id) AS "propertyIds"
+       FROM users u WHERE u.managing_owner_id=$1 AND u.role='cleaner' ORDER BY u.first_name,u.id`,
+      [req.user.id]
+    );
+    res.json(rows);
+  } catch (error) {
+    next(error);
+  }
+});
+
+function teamPropertyIds(input) {
+  if (!Array.isArray(input) || input.length > 100 ||
+      input.some(id => !Number.isInteger(id) || id < 1 || id > 2147483647)) return null;
+  return [...new Set(input)];
+}
+
+app.post('/api/team/cleaners', authenticateToken, requireRole(['owner']), async (req, res, next) => {
+  const { firstName, lastName, email } = req.body;
+  const propertyIds = teamPropertyIds(req.body.propertyIds);
+  if (!propertyIds || typeof firstName !== 'string' || !firstName.trim() || firstName.length > 100 ||
+      typeof lastName !== 'string' || !lastName.trim() || lastName.length > 100 ||
+      typeof email !== 'string' || email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    return res.status(400).json({ error: 'Revisa los datos del personal de limpieza' });
+  }
+  try {
+    const temporaryPassword = randomBytes(18).toString('base64url');
+    const hash = await bcrypt.hash(temporaryPassword, 12);
+    const result = await query(
+      `WITH owned AS (SELECT id FROM properties WHERE owner_id=$1 AND id=ANY($5::int[])),
+       account AS (
+         INSERT INTO users (first_name,last_name,email,password,role,managing_owner_id,temporary_password_expires_at)
+         SELECT $2,$3,$4,$6,'cleaner',$1,now()+interval '48 hours'
+         WHERE (SELECT count(*) FROM owned)=cardinality($5::int[])
+         RETURNING id,temporary_password_expires_at
+       ), assigned AS (
+         INSERT INTO cleaner_assignments (cleaner_id,property_id)
+         SELECT account.id,owned.id FROM account CROSS JOIN owned
+       ) SELECT id,temporary_password_expires_at AS "expiresAt" FROM account`,
+      [req.user.id, firstName.trim(), lastName.trim(), email.trim().toLowerCase(), propertyIds, hash]
+    );
+    if (!result.rowCount) return res.status(403).json({ error: 'Solo puedes asignar tus propios activos' });
+    res.set('Cache-Control', 'no-store').status(201).json({ ...result.rows[0], temporaryPassword });
+  } catch (error) {
+    if (error.code === '23505') return res.status(409).json({ error: 'El correo ya está registrado' });
+    next(error);
+  }
+});
+
+app.put('/api/team/cleaners/:id/assignments', authenticateToken, requireRole(['owner']), async (req, res, next) => {
+  const id = Number(req.params.id);
+  const propertyIds = teamPropertyIds(req.body.propertyIds);
+  if (!propertyIds || !Number.isInteger(id) || id < 1 || id > 2147483647) {
+    return res.status(400).json({ error: 'Asignación inválida' });
+  }
+  let connection;
+  try {
+    connection = await pool.connect();
+    await connection.query('BEGIN');
+    const member = await connection.query(
+      "SELECT id FROM users WHERE id=$1 AND managing_owner_id=$2 AND role='cleaner' FOR UPDATE", [id, req.user.id]);
+    const owned = await connection.query(
+      'SELECT id FROM properties WHERE owner_id=$1 AND id=ANY($2::int[]) FOR SHARE', [req.user.id, propertyIds]);
+    if (!member.rowCount || owned.rowCount !== propertyIds.length) {
+      await connection.query('ROLLBACK');
+      return res.status(403).json({ error: 'Solo puedes administrar tu equipo y tus activos' });
+    }
+    await connection.query('DELETE FROM cleaner_assignments WHERE cleaner_id=$1', [id]);
+    await connection.query(
+      'INSERT INTO cleaner_assignments (cleaner_id,property_id) SELECT $1,unnest($2::int[])', [id, propertyIds]);
+    await connection.query('COMMIT');
+    res.json({ updated: true });
+  } catch (error) {
+    if (connection) await connection.query('ROLLBACK').catch(() => {});
+    next(error);
+  } finally {
+    connection?.release();
+  }
+});
+
+app.put('/api/team/cleaners/:id/temporary-password', authenticateToken, requireRole(['owner']), authLimiter, async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647) {
+    return res.status(400).json({ error: 'Cuenta inválida' });
+  }
+  try {
+    const temporaryPassword = randomBytes(18).toString('base64url');
+    const hash = await bcrypt.hash(temporaryPassword, 12);
+    const result = await query(
+      `UPDATE users SET password=$3,temporary_password_expires_at=now()+interval '48 hours',session_version=session_version+1,updated_at=now()
+       WHERE id=$1 AND managing_owner_id=$2 AND role='cleaner' AND is_active
+       RETURNING temporary_password_expires_at AS "expiresAt"`, [id, req.user.id, hash]);
+    if (!result.rowCount) return res.status(404).json({ error: 'Cuenta de limpieza no disponible' });
+    res.set('Cache-Control', 'no-store').json({ ...result.rows[0], temporaryPassword });
+  } catch (error) {
+    next(error);
+  }
+});
+
+const assignedCleaner = `EXISTS (
+  SELECT 1 FROM cleaner_assignments a JOIN users u ON u.id=a.cleaner_id
+  WHERE a.cleaner_id=$2 AND a.property_id=p.id
+  AND (u.managing_owner_id IS NULL OR u.managing_owner_id=p.owner_id)
+)`;
+
+app.get('/api/account/properties', authenticateToken, requireRole(['admin', 'owner', 'cleaner']), async (req, res, next) => {
+  try {
+    const { rows } = await query(
+      `SELECT p.id,p.title,p.description,p.location,p.address,p.category,p.images,p.guests,p.bedrooms,p.bathrooms,
+              p.price_per_night AS "pricePerNight",p.is_active AS "isActive",p.owner_id AS "ownerId",
+              p.amenities,p.featured,p.rating,p.created_at AS "createdAt"
+       FROM properties p WHERE $1='admin' OR ($1='owner' AND p.owner_id=$2)
+       OR ($1='cleaner' AND ${assignedCleaner})
+       ORDER BY p.title`, [req.user.role, req.user.id]
+    );
+    res.json(rows);
+  } catch (error) {
+    next(error);
   }
 });
 
@@ -500,7 +700,7 @@ app.get('/api/properties/:id', async (req, res) => {
       `SELECT p.*, u.first_name as owner_first_name, u.last_name as owner_last_name
        FROM properties p
        LEFT JOIN users u ON p.owner_id = u.id
-       WHERE p.id = $1`,
+       WHERE p.id = $1 AND p.is_active`,
       [req.params.id]
     );
 
@@ -664,12 +864,15 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
        WHERE $1 = 'admin'
           OR ($1 = 'client' AND b.client_id = $2)
           OR ($1 = 'owner' AND p.owner_id = $2)
-          OR ($1 = 'cleaner' AND EXISTS (
-            SELECT 1 FROM cleaner_assignments WHERE cleaner_id = $2 AND property_id = p.id
-          ))
+          OR ($1 = 'cleaner' AND ${assignedCleaner})
        ORDER BY b.check_in DESC`,
       [req.user.role, req.user.id]
     );
+    if (req.user.role === 'cleaner') {
+      return res.json(result.rows.map(b => ({
+        id: b.id, propertyId: b.property_id, checkIn: b.check_in, checkOut: b.check_out, status: b.status
+      })));
+    }
     res.json(result.rows.map(b => ({
       id: b.id,
       propertyId: b.property_id,
@@ -744,7 +947,7 @@ app.get('/api/guest-booking', async (req, res, next) => {
 });
 
 // Create booking
-app.post('/api/bookings', authenticateToken, async (req, res) => {
+app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client']), async (req, res) => {
   try {
     const {
       propertyId, checkIn, checkOut, guests, totalPrice,
@@ -1276,13 +1479,15 @@ app.get('/api/bookings/:bookingId/payments', authenticateToken, async (req, res)
 // ==================== SUPPLIES ROUTES ====================
 
 // Get all supplies
-app.get('/api/supplies', authenticateToken, async (req, res) => {
+app.get('/api/supplies', authenticateToken, requireRole(['admin', 'owner', 'cleaner']), async (req, res) => {
   try {
     const result = await query(
       `SELECT s.*, p.title as property_title, p.location as property_location
        FROM supplies s
        JOIN properties p ON s.property_id = p.id
-       ORDER BY s.created_at DESC`
+       WHERE $1='admin' OR ($1='owner' AND p.owner_id=$2) OR
+         ($1='cleaner' AND ${assignedCleaner})
+       ORDER BY s.created_at DESC`, [req.user.role, req.user.id]
     );
     res.json(result.rows.map(s => ({
       id: s.id,
@@ -1384,7 +1589,9 @@ app.get('/api/ready', async (_req, res) => {
          AND to_regclass('bookings') IS NOT NULL
          AND to_regclass('payments') IS NOT NULL
          AND to_regclass('settings') IS NOT NULL
-         AND to_regclass('booking_whatsapp_messages') IS NOT NULL AS ready
+         AND to_regclass('booking_whatsapp_messages') IS NOT NULL
+       AND EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = current_schema() AND table_name='users' AND column_name='session_version') AS ready
     `);
     res.status(schema.ready ? 200 : 503).json({ status: schema.ready ? 'ready' : 'unavailable' });
   } catch {
@@ -1400,10 +1607,10 @@ app.get('/api/calendar', authenticateToken, async (req, res) => {
     const { month, year } = req.query;
     
     let dateFilter = '';
-    const params = [];
+    const params = [req.user.role, req.user.id];
     
     if (month && year) {
-      dateFilter = 'AND EXTRACT(MONTH FROM b.check_in) = $1 AND EXTRACT(YEAR FROM b.check_in) = $2';
+      dateFilter = 'AND EXTRACT(MONTH FROM b.check_in) = $3 AND EXTRACT(YEAR FROM b.check_in) = $4';
       params.push(month, year);
     }
 
@@ -1412,11 +1619,18 @@ app.get('/api/calendar', authenticateToken, async (req, res) => {
        FROM bookings b
        JOIN properties p ON b.property_id = p.id
        WHERE b.status IN ('confirmed', 'pending', 'completed')
+       AND ($1='admin' OR ($1='owner' AND p.owner_id=$2) OR ($1='client' AND b.client_id=$2)
+         OR ($1='cleaner' AND ${assignedCleaner}))
        ${dateFilter}
        ORDER BY b.check_in`,
       params
     );
 
+    if (req.user.role === 'cleaner') {
+      return res.json(result.rows.map(b => ({
+        id: b.id, propertyId: b.property_id, checkIn: b.check_in, checkOut: b.check_out, status: b.status
+      })));
+    }
     res.json(result.rows.map(b => ({
       id: b.id,
       propertyId: b.property_id,

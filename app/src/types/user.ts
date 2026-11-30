@@ -8,7 +8,8 @@ export interface User {
   lastName: string;
   phone?: string;
   role: UserRole;
-  avatar?: string;
+  avatar?: string | null;
+  mustChangePassword?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -73,7 +74,7 @@ export interface Property {
   amenities: string[];
   featured: boolean;
   isActive: boolean;
-  ownerId?: number;
+  ownerId?: number | null;
   assignedCleaners?: string[];
   bookingIds?: string[];
   createdAt: string;
