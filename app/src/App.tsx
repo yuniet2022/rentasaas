@@ -39,7 +39,7 @@ function getRoute() {
   const path = window.location.pathname;
   
   if (path === '/login') return 'login';
-  if (path === '/register') return 'register';
+  if (path === '/register' || path === '/register/owner') return 'register';
   if (path === '/reserva') return 'guest-booking';
   if (path === '/checkout') return 'checkout';
   if (path === '/super-admin') return 'super-admin';

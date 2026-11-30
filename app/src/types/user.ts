@@ -10,6 +10,8 @@ export interface User {
   role: UserRole;
   avatar?: string | null;
   mustChangePassword?: boolean;
+  isActive?: boolean;
+  approvalPending?: boolean;
   createdAt: string;
   updatedAt: string;
 }

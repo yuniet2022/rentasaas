@@ -178,6 +178,10 @@ export default function Header({ isClientSite = false, companyName = 'LIFTYLIFE'
                 >
                   Iniciar sesión
                 </button>
+                <button onClick={() => navigateTo('/register/owner')}
+                  className={`hidden lg:block px-3 py-2 text-sm font-medium ${isScrolled ? 'text-gray-700' : 'text-white'}`}>
+                  Solicitar cuenta de dueño
+                </button>
                 <button
                   onClick={() => navigateTo('/register')}
                   className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
@@ -237,6 +241,12 @@ export default function Header({ isClientSite = false, companyName = 'LIFTYLIFE'
                   className="px-4 py-3 text-gray-700 hover:text-teal-600 hover:bg-teal-50 rounded-lg font-medium transition-colors text-left"
                 >
                   Iniciar sesión
+                </button>
+                <button onClick={() => {
+                  navigateTo('/register/owner');
+                  setIsMobileMenuOpen(false);
+                }} className="px-4 py-3 text-left font-medium text-gray-700 hover:bg-teal-50">
+                  Solicitar cuenta de dueño
                 </button>
                 <button
                   onClick={() => {

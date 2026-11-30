@@ -6,7 +6,7 @@ interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<boolean>;
+  login: (email: string, password: string) => Promise<void>;
   register: (userData: RegisterData) => Promise<boolean>;
   logout: () => void;
   updateProfile: (profile: Partial<User>) => void;
@@ -46,20 +46,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsLoading(false);
   }, []);
 
-  const login = async (email: string, password: string): Promise<boolean> => {
-    try {
-      const response = await authAPI.login(email, password);
-      
-      setUser(response.user);
-      setIsAuthenticated(true);
-      localStorage.setItem('liftylife_user', JSON.stringify(response.user));
-      localStorage.setItem('liftylife_token', response.token);
-      
-      return true;
-    } catch (error) {
-      console.error('Login error:', error);
-      return false;
-    }
+  const login = async (email: string, password: string) => {
+    const response = await authAPI.login(email, password);
+    setUser(response.user);
+    setIsAuthenticated(true);
+    localStorage.setItem('liftylife_user', JSON.stringify(response.user));
+    localStorage.setItem('liftylife_token', response.token);
   };
 
   const register = async (userData: RegisterData): Promise<boolean> => {

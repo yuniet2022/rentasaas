@@ -78,6 +78,9 @@ export const authAPI = {
       body: JSON.stringify({ email, password }),
     }),
 
+  requestOwner: (data: { firstName: string; lastName: string; email: string; phone?: string; password: string }) =>
+    fetchAPI('/auth/owner-request', { method: 'POST', body: JSON.stringify(data) }),
+
   register: (data: {
     firstName: string;
     lastName: string;
@@ -94,6 +97,10 @@ export const authAPI = {
 // ==================== USERS API ====================
 
 export const usersAPI = {
+  setActive: (id: string, active: boolean) =>
+    fetchAPI(`/users/${id}/status`, { method: 'PUT', body: JSON.stringify({ active }) }),
+  remove: (id: string) => fetchAPI(`/users/${id}`, { method: 'DELETE' }),
+
   getAll: () => fetchAPI('/users'),
   
   getById: (id: string) => fetchAPI(`/users/${id}`),

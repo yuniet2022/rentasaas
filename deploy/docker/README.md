@@ -32,5 +32,7 @@ Aplica la migración antes de reconstruir los servicios. En una instalación nue
 ```bash
 docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
   < ../../backend/migrations/account-profiles.sql
+docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
+  < ../../backend/migrations/owner-approval.sql
 docker compose up -d --build --wait
 ```

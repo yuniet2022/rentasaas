@@ -202,24 +202,30 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) {
       return res.status(400).json({ error: 'Email and password are required' });
     }
 
     const result = await query(
-      'SELECT * FROM users WHERE email = $1 AND is_active = true',
+      'SELECT * FROM users WHERE email = $1 AND deleted_at IS NULL',
       [email.toLowerCase().trim()]
     );
 
     if (result.rows.length === 0) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+      return res.status(401).json({ error: 'Correo o contraseña incorrectos' });
     }
 
     const user = result.rows[0];
     const validPassword = await bcrypt.compare(password, user.password);
 
     if (!validPassword) {
-      return res.status(401).json({ error: 'Invalid credentials' });
+      return res.status(401).json({ error: 'Correo o contraseña incorrectos' });
+    }
+
+    if (!user.is_active) {
+      return res.status(403).json({ error: user.owner_approval_pending
+        ? 'Tu cuenta de dueño está pendiente de aprobación'
+        : 'Tu cuenta está desactivada. Contacta al administrador.' });
     }
 
     const temporary = !!user.temporary_password_expires_at;
@@ -310,6 +316,29 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
 // ==================== USER ROUTES ====================
 
 // Create user (Admin only - for owners and cleaners)
+app.post('/api/auth/owner-request', authLimiter, async (req, res, next) => {
+  const { firstName, lastName, email, phone, password } = req.body;
+  if (typeof firstName !== 'string' || !firstName.trim() || firstName.length > 100 ||
+      typeof lastName !== 'string' || !lastName.trim() || lastName.length > 100 ||
+      typeof email !== 'string' || email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
+      (phone != null && (typeof phone !== 'string' || phone.length > 20)) ||
+      typeof password !== 'string' || password.length < 12 || Buffer.byteLength(password) > 72) {
+    return res.status(400).json({ error: 'Revisa los datos y usa una contraseña de 12 caracteres o más, hasta 72 bytes' });
+  }
+  try {
+    const hash = await bcrypt.hash(password, 12);
+    const result = await query(
+      `INSERT INTO users (first_name, last_name, email, phone, password, role, is_active, owner_approval_pending)
+       VALUES ($1,$2,$3,$4,$5,'owner',false,true) ON CONFLICT (email) DO NOTHING RETURNING id`,
+      [firstName.trim(), lastName.trim(), email.trim().toLowerCase(), phone?.trim(), hash]
+    );
+    if (!result.rowCount) return res.status(409).json({ error: 'Ya existe una cuenta o solicitud con este correo' });
+    res.status(201).json({ pending: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.post('/api/users', authenticateToken, requireRole(['admin']), async (req, res) => {
   try {
     const { firstName, lastName, email, password, phone, role } = req.body;
@@ -360,8 +389,8 @@ app.post('/api/users', authenticateToken, requireRole(['admin']), async (req, re
 app.get('/api/users', authenticateToken, requireRole(['admin']), async (req, res) => {
   try {
     const result = await query(
-      `SELECT id, first_name, last_name, email, phone, role, avatar, is_active, created_at
-       FROM users ORDER BY created_at DESC`
+      `SELECT id, first_name, last_name, email, phone, role, is_active, owner_approval_pending, created_at
+       FROM users WHERE deleted_at IS NULL ORDER BY owner_approval_pending DESC, created_at DESC`
     );
     res.json(result.rows.map(user => ({
       id: user.id,
@@ -370,13 +399,53 @@ app.get('/api/users', authenticateToken, requireRole(['admin']), async (req, res
       email: user.email,
       phone: user.phone,
       role: user.role,
-      avatar: user.avatar,
       isActive: user.is_active,
+      approvalPending: user.owner_approval_pending,
       createdAt: user.created_at
     })));
   } catch (error) {
     console.error('Get users error:', error);
     res.status(500).json({ error: 'Server error' });
+  }
+});
+
+app.put('/api/users/:id/status', authenticateToken, requireRole(['admin']), async (req, res, next) => {
+  const id = Number(req.params.id);
+  const { active } = req.body;
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647 || typeof active !== 'boolean') {
+    return res.status(400).json({ error: 'Estado de cuenta inválido' });
+  }
+  try {
+    const { rows: [user] } = await query(
+      `UPDATE users SET is_active=$2,owner_approval_pending=false,updated_at=now(),
+        session_version=session_version + CASE WHEN is_active AND NOT $2 THEN 1 ELSE 0 END
+       WHERE id=$1 AND role<>'admin' AND deleted_at IS NULL
+       RETURNING id,is_active AS "isActive",owner_approval_pending AS "approvalPending"`,
+      [id, active]
+    );
+    if (!user) return res.status(404).json({ error: 'Cuenta no disponible para este cambio' });
+    res.json(user);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete('/api/users/:id', authenticateToken, requireRole(['admin']), async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647) {
+    return res.status(400).json({ error: 'Cuenta inválida' });
+  }
+  try {
+    const result = await query(
+      `UPDATE users SET deleted_at=now(),is_active=false,owner_approval_pending=false,
+        avatar=NULL,session_version=session_version+1,updated_at=now()
+       WHERE id=$1 AND role<>'admin' AND deleted_at IS NULL RETURNING id`,
+      [id]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: 'Cuenta no disponible para borrar' });
+    res.json({ deleted: true });
+  } catch (error) {
+    next(error);
   }
 });
 
@@ -1590,8 +1659,9 @@ app.get('/api/ready', async (_req, res) => {
          AND to_regclass('payments') IS NOT NULL
          AND to_regclass('settings') IS NOT NULL
          AND to_regclass('booking_whatsapp_messages') IS NOT NULL
-       AND EXISTS (SELECT 1 FROM information_schema.columns
-                   WHERE table_schema = current_schema() AND table_name='users' AND column_name='session_version') AS ready
+       AND (SELECT count(*)=3 FROM information_schema.columns
+            WHERE table_schema = current_schema() AND table_name='users'
+              AND column_name IN ('session_version','owner_approval_pending','deleted_at')) AS ready
     `);
     res.status(schema.ready ? 200 : 503).json({ status: schema.ready ? 'ready' : 'unavailable' });
   } catch {

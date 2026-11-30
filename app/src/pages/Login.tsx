@@ -20,15 +20,11 @@ export default function Login() {
     setIsLoading(true);
 
     try {
-      const success = await login(formData.email, formData.password);
-      if (success) {
-        toast.success('¡Bienvenido de vuelta!');
-        navigateTo('/dashboard');
-      } else {
-        toast.error('Credenciales incorrectas');
-      }
-    } catch {
-      toast.error('Error al iniciar sesión');
+      await login(formData.email, formData.password);
+      toast.success('Sesión iniciada');
+      navigateTo('/dashboard');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Error al iniciar sesión');
     } finally {
       setIsLoading(false);
     }
