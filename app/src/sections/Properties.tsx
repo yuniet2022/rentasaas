@@ -1,3 +1,4 @@
+import { formatChargeAmount } from '@/types/user';
 import { useEffect, useRef, useState } from 'react';
 import { Star, Users, Bed, Bath, Wifi, Car, Wind, ChefHat, PawPrint, Baby, Droplets, Waves, Flame, Heart, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -178,7 +179,7 @@ function PropertyCard({ property, index, isVisible, onReserve }: { property: Pro
         {/* Price & CTA */}
         <div className="flex items-center justify-between pt-3 border-t border-gray-100">
           <div>
-            <span className="text-2xl font-bold text-teal-600">${property.pricePerNight}</span>
+            <span className="text-2xl font-bold text-teal-600">{property.rateCurrency ? formatChargeAmount(property.pricePerNight, property.rateCurrency) : 'Tarifa por confirmar'}</span>
             <span className="text-gray-500 text-sm">/noche</span>
           </div>
           <Button type="button" size="sm" onClick={onReserve}>Reservar</Button>

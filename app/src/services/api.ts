@@ -156,6 +156,7 @@ export const propertiesAPI = {
     bedrooms: number;
     bathrooms: number;
     pricePerNight: number;
+    rateCurrency?: ChargeCurrency | null;
     images: string[];
     amenities: string[];
     featured: boolean;
@@ -177,6 +178,7 @@ export const propertiesAPI = {
     bedrooms: number;
     bathrooms: number;
     pricePerNight: number;
+    rateCurrency?: ChargeCurrency | null;
     images: string[];
     amenities: string[];
     featured: boolean;
@@ -188,6 +190,8 @@ export const propertiesAPI = {
       body: JSON.stringify(data),
     }),
   
+  publish: (id: string) => fetchAPI(`/properties/${id}/publish`, { method: 'POST' }),
+
   delete: (id: string) =>
     fetchAPI(`/properties/${id}`, {
       method: 'DELETE',

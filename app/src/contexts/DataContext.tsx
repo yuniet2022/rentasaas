@@ -16,6 +16,7 @@ interface DataContextType {
   fetchProperties: () => Promise<void>;
   addProperty: (property: Omit<Property, 'id' | 'createdAt'>) => Promise<void>;
   updateProperty: (id: string, property: Partial<Property>) => Promise<void>;
+  publishProperty: (id: string) => Promise<void>;
   deleteProperty: (id: string) => Promise<void>;
   // Supplies (Insumos)
   fetchSupplies: () => Promise<void>;
@@ -138,6 +139,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       console.error('Error updating property:', error);
       throw error;
     }
+  };
+
+  const publishProperty = async (id: string) => {
+    await propertiesAPI.publish(id);
+    setManagedProperties(previous => previous.map(property =>
+      String(property.id) === String(id) ? { ...property, isActive: true } : property));
+    await fetchProperties();
   };
 
   const deleteProperty = async (id: string) => {
@@ -270,6 +278,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       fetchProperties,
       addProperty,
       updateProperty,
+      publishProperty,
       deleteProperty,
       fetchSupplies,
       fetchSuppliesByProperty,

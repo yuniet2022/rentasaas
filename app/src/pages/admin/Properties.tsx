@@ -1,3 +1,4 @@
+import { formatChargeAmount } from '@/types/user';
 import { useState } from 'react';
 import {
   Plus,
@@ -182,7 +183,7 @@ export default function PropertiesManagement() {
 
               <div className="flex items-center justify-between pt-3 border-t border-gray-100">
                 <div>
-                  <span className="text-xl font-bold text-teal-600">${property.pricePerNight}</span>
+                  <span className="text-xl font-bold text-teal-600">{property.rateCurrency ? formatChargeAmount(property.pricePerNight, property.rateCurrency) : 'Tarifa por confirmar'}</span>
                   <span className="text-gray-500 text-sm">/noche</span>
                 </div>
                 <div className="flex gap-2">

@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import type { User } from '@/types/user';
+import type { ChargeCurrency, User } from '@/types/user';
 import { usersAPI } from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { useData } from '@/contexts/DataContext';
@@ -84,7 +84,8 @@ export default function PropertyForm() {
     guests: 2,
     bedrooms: 1,
     bathrooms: 1,
-    pricePerNight: 100,
+    pricePerNight: 0,
+    rateCurrency: '' as ChargeCurrency | '',
     images: [] as string[],
     amenities: [] as string[],
     featured: false,
@@ -115,6 +116,7 @@ export default function PropertyForm() {
           bedrooms: property.bedrooms,
           bathrooms: property.bathrooms,
           pricePerNight: property.pricePerNight,
+          rateCurrency: property.rateCurrency ?? '',
           images: property.images,
           amenities: property.amenities,
           featured: property.featured,
@@ -135,12 +137,18 @@ export default function PropertyForm() {
       return;
     }
 
+    if (!formData.rateCurrency) {
+      toast.error('Selecciona la moneda de la tarifa');
+      return;
+    }
+    const propertyData = { ...formData, rateCurrency: formData.rateCurrency, isActive, rating: 4.5 };
+
     setSaving(true);
     try {
       if (isEditing && id) {
-        await updateProperty(id, { ...formData, isActive, rating: 4.5 });
+        await updateProperty(id, propertyData);
       } else {
-        await addProperty({ ...formData, isActive, rating: 4.5, assignedCleaners: [], bookingIds: [] });
+        await addProperty({ ...propertyData, assignedCleaners: [], bookingIds: [] });
       }
       toast.success(isActive ? 'Propiedad publicada' : 'Borrador guardado');
       navigateTo(backPath);
@@ -426,13 +434,23 @@ export default function PropertyForm() {
                 </div>
 
                 <div>
-                  <Label htmlFor="price">Precio por noche (CAD)</Label>
+                  <Label htmlFor="rateCurrency">Moneda de la tarifa</Label>
+                  <select id="rateCurrency" className="mb-3 block w-full rounded-md border bg-white p-2" required
+                    value={formData.rateCurrency}
+                    onChange={event => setFormData({ ...formData, rateCurrency: event.target.value as ChargeCurrency | '' })}>
+                    <option value="">Selecciona USD o CLP</option>
+                    <option value="USD">USD · Dólar estadounidense</option>
+                    <option value="CLP">CLP · Peso chileno</option>
+                  </select>
+                  <Label htmlFor="price">Precio por noche</Label>
                   <Input
                     id="price"
                     type="number"
-                    min={1}
-                    value={formData.pricePerNight}
-                    onChange={(e) => setFormData({ ...formData, pricePerNight: parseInt(e.target.value) })}
+                    min={formData.rateCurrency === 'USD' ? 0.01 : 1}
+                    step={formData.rateCurrency === 'USD' ? 0.01 : 1}
+                    max={99999999.99}
+                    value={formData.pricePerNight || ''}
+                    onChange={(e) => setFormData({ ...formData, pricePerNight: Number(e.target.value) })}
                     required
                   />
                 </div>

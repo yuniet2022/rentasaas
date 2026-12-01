@@ -612,7 +612,7 @@ app.get('/api/account/properties', authenticateToken, requireRole(['admin', 'own
   try {
     const { rows } = await query(
       `SELECT p.id,p.title,p.description,p.location,p.address,p.category,p.images,p.guests,p.bedrooms,p.bathrooms,
-              p.price_per_night AS "pricePerNight",p.is_active AS "isActive",p.owner_id AS "ownerId",
+              p.price_per_night AS "pricePerNight",p.rate_currency AS "rateCurrency",p.is_active AS "isActive",p.owner_id AS "ownerId",
               p.amenities,p.featured,p.rating,p.created_at AS "createdAt"
        FROM properties p WHERE p.archived_at IS NULL AND (
          $1='admin' OR ($1='owner' AND p.owner_id=$2) OR ($1='cleaner' AND ${assignedCleaner})
@@ -794,6 +794,7 @@ app.get('/api/properties', async (req, res) => {
       bedrooms: p.bedrooms,
       bathrooms: p.bathrooms,
       pricePerNight: p.price_per_night,
+      rateCurrency: p.rate_currency,
       images: p.images || [],
       amenities: p.amenities || [],
       featured: p.featured,
@@ -836,6 +837,7 @@ app.get('/api/properties/:id', async (req, res) => {
       bedrooms: p.bedrooms,
       bathrooms: p.bathrooms,
       pricePerNight: p.price_per_night,
+      rateCurrency: p.rate_currency,
       images: p.images || [],
       amenities: p.amenities || [],
       featured: p.featured,
@@ -859,12 +861,19 @@ function validPropertyImages(images) {
   );
 }
 
+function validRate(currency, price) {
+  const amount = Number(price);
+  return ['USD', 'CLP'].includes(currency) && Number.isFinite(amount)
+    && amount > 0 && amount <= 99999999.99
+    && (currency === 'CLP' ? Number.isInteger(amount) : Math.abs(amount * 100 - Math.round(amount * 100)) < 0.00001);
+}
+
 // Create property (Admin or owner)
 app.post('/api/properties', authenticateToken, requireRole(['admin', 'owner']), async (req, res) => {
   try {
     const {
       title, description, location, address, category,
-      guests, bedrooms, bathrooms, pricePerNight,
+      guests, bedrooms, bathrooms, pricePerNight, rateCurrency,
       images, amenities, featured, ownerId, isActive
     } = req.body;
 
@@ -872,6 +881,9 @@ app.post('/api/properties', authenticateToken, requireRole(['admin', 'owner']), 
       return res.status(400).json({ error: 'Una de las fotos no es válida o supera el tamaño permitido' });
     }
 
+    if (rateCurrency != null && !validRate(rateCurrency, pricePerNight)) {
+      return res.status(400).json({ error: 'Revisa la tarifa. Usa pesos chilenos enteros o dólares con hasta dos decimales.' });
+    }
     const isOwner = req.user.role === 'owner';
     const active = isOwner ? isActive === true : isActive !== false;
     if (isOwner && active && (!Array.isArray(images) || !images.some(image => typeof image === 'string' && image.trim()))) {
@@ -879,10 +891,10 @@ app.post('/api/properties', authenticateToken, requireRole(['admin', 'owner']), 
     }
 
     const result = await query(
-      `INSERT INTO properties (title, description, location, address, category, guests, bedrooms, bathrooms, price_per_night, images, amenities, featured, owner_id, is_active)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+      `INSERT INTO properties (title, description, location, address, category, guests, bedrooms, bathrooms, price_per_night, images, amenities, featured, owner_id, is_active, rate_currency)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
        RETURNING *`,
-      [title, description, location, address, category, guests, bedrooms, bathrooms, pricePerNight, images, amenities, isOwner ? false : featured, isOwner ? req.user.id : ownerId, active]
+      [title, description, location, address, category, guests, bedrooms, bathrooms, pricePerNight, images, amenities, isOwner ? false : featured, isOwner ? req.user.id : ownerId, active, rateCurrency ?? null]
     );
 
     const p = result.rows[0];
@@ -898,6 +910,7 @@ app.post('/api/properties', authenticateToken, requireRole(['admin', 'owner']), 
       bedrooms: p.bedrooms,
       bathrooms: p.bathrooms,
       pricePerNight: p.price_per_night,
+      rateCurrency: p.rate_currency,
       images: p.images || [],
       amenities: p.amenities || [],
       featured: p.featured,
@@ -911,12 +924,31 @@ app.post('/api/properties', authenticateToken, requireRole(['admin', 'owner']), 
   }
 });
 
+// Publish the saved listing without overwriting its other fields.
+app.post('/api/properties/:id/publish', authenticateToken, requireRole(['owner']), async (req, res, next) => {
+  try {
+    const { rows: [property] } = await query(
+      `UPDATE properties SET is_active = true, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1 AND owner_id = $2 AND archived_at IS NULL
+         AND rate_currency IS NOT NULL AND price_per_night > 0
+         AND (rate_currency <> 'CLP' OR price_per_night = trunc(price_per_night))
+         AND EXISTS (SELECT 1 FROM unnest(images) image WHERE btrim(image) <> '')
+       RETURNING id, is_active AS "isActive"`,
+      [req.params.id, req.user.id]
+    );
+    if (!property) return res.status(409).json({ error: 'Para publicar, revisa que la propiedad te pertenezca y tenga una foto y una tarifa válida en USD o CLP.' });
+    res.json(property);
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Update property (Admin or owner)
 app.put('/api/properties/:id', authenticateToken, requireRole(['admin', 'owner']), async (req, res) => {
   try {
     const {
       title, description, location, address, category,
-      guests, bedrooms, bathrooms, pricePerNight,
+      guests, bedrooms, bathrooms, pricePerNight, rateCurrency,
       images, amenities, featured, isActive, ownerId
     } = req.body;
 
@@ -932,17 +964,21 @@ app.put('/api/properties/:id', authenticateToken, requireRole(['admin', 'owner']
       return res.status(400).json({ error: 'Agrega al menos una imagen antes de publicar' });
     }
 
+    if (rateCurrency != null && !validRate(rateCurrency, pricePerNight)) {
+      return res.status(400).json({ error: 'Revisa la tarifa. Usa pesos chilenos enteros o dólares con hasta dos decimales.' });
+    }
+
     const result = await query(
       `UPDATE properties 
        SET title = $1, description = $2, location = $3, address = $4, category = $5,
            guests = $6, bedrooms = $7, bathrooms = $8, price_per_night = $9,
            images = $10, amenities = $11, featured = CASE WHEN $16::boolean THEN featured ELSE $12 END,
            is_active = $13, owner_id = CASE WHEN $16::boolean THEN owner_id ELSE $14 END,
-           updated_at = CURRENT_TIMESTAMP
+           rate_currency = COALESCE($18, rate_currency), updated_at = CURRENT_TIMESTAMP
        WHERE id = $15 AND archived_at IS NULL AND (NOT $16::boolean OR owner_id = $17)
        RETURNING *`,
       [title, description, location, address, category, guests, bedrooms, bathrooms, 
-       pricePerNight, images, amenities, featured, isActive, ownerId, req.params.id, isOwner, req.user.id]
+       pricePerNight, images, amenities, featured, isActive, ownerId, req.params.id, isOwner, req.user.id, rateCurrency ?? null]
     );
 
     if (result.rows.length === 0) {
@@ -962,6 +998,7 @@ app.put('/api/properties/:id', authenticateToken, requireRole(['admin', 'owner']
       bedrooms: p.bedrooms,
       bathrooms: p.bathrooms,
       pricePerNight: p.price_per_night,
+      rateCurrency: p.rate_currency,
       images: p.images || [],
       amenities: p.amenities || [],
       featured: p.featured,
@@ -1105,7 +1142,7 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client', 'ow
   const manual = req.user.role === 'owner' || (req.user.role === 'admin' && req.body.manual === true);
   const source = manual ? req.body.source || 'direct' : 'direct';
   const externalId = typeof req.body.externalId === 'string' ? req.body.externalId.trim() : '';
-  const chargeCurrency = manual ? req.body.chargeCurrency ?? null : null;
+  let chargeCurrency = manual ? req.body.chargeCurrency ?? null : null;
   const paymentCollector = source === 'booking' ? req.body.paymentCollector ?? 'unknown' : null;
   if ((chargeCurrency !== null && !['USD', 'CLP'].includes(chargeCurrency)) ||
       (source === 'booking' && !['booking', 'lodging', 'unknown'].includes(paymentCollector)) ||
@@ -1142,13 +1179,14 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client', 'ow
     connection = await pool.connect();
     await connection.query('BEGIN');
     const { rows: [property] } = await connection.query(
-      `SELECT title,location,guests,price_per_night,(CURRENT_DATE)::text AS today
+      `SELECT title,location,guests,price_per_night,rate_currency,(CURRENT_DATE)::text AS today
        FROM properties WHERE id=$1 AND archived_at IS NULL
          AND ($2::boolean OR is_active) AND ($3 <> 'owner' OR owner_id=$4) FOR UPDATE`,
       [propertyId, manual, req.user.role, req.user.id]
     );
     let failure;
     const nights = (Date.parse(checkOut) - Date.parse(checkIn)) / 86400000;
+    if (!manual) chargeCurrency = property?.rate_currency ?? null;
     const totalPrice = manual ? Number(req.body.totalPrice) : Number(property?.price_per_night) * nights;
     if (!property) {
       failure = [404, 'Alojamiento no disponible'];
@@ -1256,6 +1294,10 @@ app.post('/api/payments/stripe/create-intent', authenticateToken, paymentLimiter
 
     if (bookingResult.rows.length === 0) {
       return res.status(404).json({ error: 'Booking not found' });
+    }
+
+    if (bookingResult.rows[0].charge_currency) {
+      return res.status(503).json({ error: 'El cobro en la moneda de esta reserva aún no está habilitado' });
     }
 
     const booking = bookingResult.rows[0];
@@ -1366,6 +1408,10 @@ app.post('/api/payments/paypal/create-order', authenticateToken, paymentLimiter,
       return res.status(404).json({ error: 'Booking not found' });
     }
 
+    if (bookingResult.rows[0].charge_currency) {
+      return res.status(503).json({ error: 'El cobro en la moneda de esta reserva aún no está habilitado' });
+    }
+
     const request = new paypal.orders.OrdersCreateRequest();
     request.requestBody({
       intent: 'CAPTURE',
@@ -1471,6 +1517,10 @@ app.post('/api/payments/webpay/create', authenticateToken, paymentLimiter, async
 
     if (bookingResult.rows.length === 0) {
       return res.status(404).json({ error: 'Booking not found' });
+    }
+
+    if (bookingResult.rows[0].charge_currency) {
+      return res.status(503).json({ error: 'El cobro en la moneda de esta reserva aún no está habilitado' });
     }
 
     const booking = bookingResult.rows[0];
@@ -1795,7 +1845,9 @@ app.get('/api/ready', async (_req, res) => {
          AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema()
            AND table_name='properties' AND column_name='archived_at')
          AND (SELECT count(*)=2 FROM information_schema.columns WHERE table_schema=current_schema()
-           AND table_name='bookings' AND column_name IN ('charge_currency','payment_collector')) AS ready
+           AND table_name='bookings' AND column_name IN ('charge_currency','payment_collector'))
+         AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema()
+           AND table_name='properties' AND column_name='rate_currency') AS ready
     `);
     res.status(schema.ready ? 200 : 503).json({ status: schema.ready ? 'ready' : 'unavailable' });
   } catch {

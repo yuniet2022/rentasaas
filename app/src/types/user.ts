@@ -100,6 +100,7 @@ export interface Property {
   bedrooms: number;
   bathrooms: number;
   pricePerNight: number;
+  rateCurrency?: ChargeCurrency | null;
   images: string[];
   amenities: string[];
   featured: boolean;

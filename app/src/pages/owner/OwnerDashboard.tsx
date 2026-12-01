@@ -40,9 +40,23 @@ const categories = [
 
 export default function OwnerDashboard() {
   const { user, hasRole } = useAuth();
-  const { managedProperties: properties, bookings, supplies, deleteProperty } = useData();
+  const { managedProperties: properties, bookings, supplies, deleteProperty, publishProperty } = useData();
   
   const [removingId, setRemovingId] = useState<string | null>(null);
+
+  const [publishingId, setPublishingId] = useState<string | null>(null);
+
+  async function publishListing(id: string) {
+    setPublishingId(id);
+    try {
+      await publishProperty(id);
+      toast.success('Propiedad publicada');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo publicar la propiedad');
+    } finally {
+      setPublishingId(null);
+    }
+  }
 
   async function removeProperty(id: string, title: string) {
     if (!window.confirm(`¿Eliminar «${title}»? Desaparecerá del catálogo y de Mis propiedades. Se conservarán sus reservas.`)) return;
@@ -216,7 +230,7 @@ export default function OwnerDashboard() {
               </div>
               <div>
                 <p className="text-2xl font-bold">${ownerStats.netIncome.toLocaleString('es-CA', { maximumFractionDigits: 0 })}</p>
-                <p className="text-xs text-gray-500">Saldo en moneda base</p>
+                <p className="text-xs text-gray-500">Balance de registros sin moneda</p>
               </div>
             </div>
           </CardContent>
@@ -311,7 +325,6 @@ export default function OwnerDashboard() {
                   const checkOut = new Date(b.checkOut);
                   return sum + Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
                 }, 0);
-                const totalRevenue = propertyBookings.filter(b => !b.chargeCurrency).reduce((sum, b) => sum + Number(b.totalPrice), 0);
                 const totalSuppliesCost = propertySupplies.reduce((sum, s) => sum + (s.unitCost * s.quantity), 0);
 
                 return (
@@ -329,10 +342,7 @@ export default function OwnerDashboard() {
                           <Calendar className="w-4 h-4 text-blue-500" />
                           {bookedDays} días alquilados
                         </span>
-                        <span className="flex items-center gap-1">
-                          <DollarSign className="w-4 h-4 text-green-500" />
-                          ${totalRevenue.toLocaleString('es-CA')} ingresos
-                        </span>
+                        {property.rateCurrency && <span>{formatChargeAmount(property.pricePerNight, property.rateCurrency)} por noche</span>}
                         <span className="flex items-center gap-1">
                           <Package className="w-4 h-4 text-orange-500" />
                           {propertySupplies.length} insumos
@@ -344,12 +354,16 @@ export default function OwnerDashboard() {
                       </div>
                     </div>
                     <div className="text-right">
-                      <p className="text-lg font-bold text-teal-600">${(totalRevenue - totalSuppliesCost).toLocaleString('es-CA')}</p>
-                      <p className="text-xs text-gray-500">Saldo en moneda base</p>
                       <div className="mt-2 flex flex-wrap justify-end gap-2">
+                        {!property.isActive && (property.rateCurrency ? (
+                          <Button size="sm" disabled={publishingId !== null || removingId !== null}
+                            onClick={() => void publishListing(property.id)}>
+                            {publishingId === property.id ? 'Publicando…' : 'Publicar'}
+                          </Button>
+                        ) : <span className="text-xs text-gray-500">Configura la tarifa para publicar</span>)}
                         <Button variant="outline" size="sm"
                           onClick={() => navigateTo(`/dashboard/my-properties/${property.id}/edit`)}>Editar</Button>
-                        <Button variant="destructive" size="sm" disabled={removingId !== null}
+                        <Button variant="destructive" size="sm" disabled={removingId !== null || publishingId !== null}
                           onClick={() => void removeProperty(property.id, property.title)}>
                           {removingId === property.id ? 'Eliminando…' : 'Eliminar'}
                         </Button>
@@ -489,7 +503,7 @@ export default function OwnerDashboard() {
                 <TrendingUp className="w-5 h-5 text-white" />
               </div>
               <div>
-                <p className={`text-sm ${ownerStats.netIncome >= 0 ? 'text-green-600' : 'text-orange-600'}`}>Saldo en moneda base</p>
+                <p className={`text-sm ${ownerStats.netIncome >= 0 ? 'text-green-600' : 'text-orange-600'}`}>Balance de registros sin moneda</p>
                 <p className={`text-xl font-bold ${ownerStats.netIncome >= 0 ? 'text-green-900' : 'text-orange-900'}`}>
                   ${ownerStats.netIncome.toLocaleString('es-CA', { maximumFractionDigits: 0 })}
                 </p>
