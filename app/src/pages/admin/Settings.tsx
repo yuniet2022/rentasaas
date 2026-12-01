@@ -9,7 +9,6 @@ import {
   Eye,
   EyeOff,
   Lock,
-  Globe,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -29,14 +28,51 @@ interface Setting {
   description: string;
 }
 
+const paymentGateways = [
+  {
+    id: 'stripe',
+    name: 'Stripe · Visa y otras tarjetas',
+    description: 'USD o CLP, según disponibilidad en la cuenta de Stripe.',
+    instructions: 'Copia la clave pública, la secreta y el secreto del webhook de la misma cuenta y entorno.',
+    url: 'https://dashboard.stripe.com/test/apikeys',
+  },
+  {
+    id: 'paypal',
+    name: 'PayPal',
+    description: 'USD.',
+    instructions: 'Copia el Client ID y el secreto de una aplicación REST. El entorno inicial es Sandbox.',
+    url: 'https://developer.paypal.com/dashboard/applications/sandbox',
+  },
+  {
+    id: 'webpay',
+    name: 'Transbank · Webpay Plus',
+    description: 'CLP.',
+    instructions: 'Usa WEBPAY_ENABLED=true para cargar el entorno de integración. Producción requiere el código de comercio y la clave de Transbank.',
+    url: 'https://www.transbankdevelopers.cl/',
+  },
+];
+
 export default function SettingsManagement() {
   const [settings, setSettings] = useState<Setting[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [gatewaySetup, setGatewaySetup] = useState<Awaited<ReturnType<typeof settingsAPI.getGatewaySetup>>>();
+  const [gatewayStatus, setGatewayStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [showSecrets, setShowSecrets] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     fetchSettings();
+    refreshGateways();
   }, []);
+
+  const refreshGateways = async () => {
+    setGatewayStatus('loading');
+    try {
+      setGatewaySetup(await settingsAPI.getGatewaySetup());
+      setGatewayStatus('ready');
+    } catch {
+      setGatewayStatus('error');
+    }
+  };
 
   const fetchSettings = async () => {
     try {
@@ -109,257 +145,43 @@ export default function SettingsManagement() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
-          {/* Stripe Section */}
-          <div className="border-b border-gray-100 pb-6">
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="font-semibold text-gray-900">Stripe</h3>
-                <p className="text-sm text-gray-500">Acepta pagos con tarjeta de crédito/débito</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Switch
-                  checked={getSettingBool('stripe_enabled')}
-                  onCheckedChange={() => toggleSetting('stripe_enabled')}
-                />
-                <Badge className={getSettingBool('stripe_enabled') ? 'bg-green-500' : 'bg-gray-400'}>
-                  {getSettingBool('stripe_enabled') ? 'Activo' : 'Inactivo'}
-                </Badge>
-              </div>
-            </div>
-
-            {getSettingBool('stripe_enabled') && (
-              <div className="space-y-4 pl-4 border-l-2 border-teal-100">
-                <div>
-                  <Label className="text-sm font-medium">Publishable Key (pública)</Label>
-                  <div className="flex gap-2 mt-1">
-                    <Input
-                      defaultValue={getSettingValue('stripe_publishable_key')}
-                      onBlur={(e) => updateTextSetting('stripe_publishable_key', e.target.value)}
-                      placeholder="pk_test_..."
-                      className="font-mono text-sm"
-                    />
-                  </div>
-                  <p className="text-xs text-gray-500 mt-1">Esta clave es visible en el frontend</p>
-                </div>
-
-                <div>
-                  <Label className="text-sm font-medium">Secret Key (encriptada)</Label>
-                  <div className="flex gap-2 mt-1">
-                    <Input
-                      type={showSecrets['stripe_secret_key'] ? 'text' : 'password'}
-                      defaultValue={getSettingValue('stripe_secret_key')}
-                      onBlur={(e) => updateTextSetting('stripe_secret_key', e.target.value)}
-                      placeholder="sk_test_..."
-                      className="font-mono text-sm"
-                    />
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      onClick={() => toggleShowSecret('stripe_secret_key')}
-                    >
-                      {showSecrets['stripe_secret_key'] ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </Button>
-                  </div>
-                  <p className="text-xs text-gray-500 mt-1">Esta clave se almacena encriptada</p>
-                </div>
-
-                <div>
-                  <Label className="text-sm font-medium">Webhook Secret (encriptada)</Label>
-                  <div className="flex gap-2 mt-1">
-                    <Input
-                      type={showSecrets['stripe_webhook_secret'] ? 'text' : 'password'}
-                      defaultValue={getSettingValue('stripe_webhook_secret')}
-                      onBlur={(e) => updateTextSetting('stripe_webhook_secret', e.target.value)}
-                      placeholder="whsec_..."
-                      className="font-mono text-sm"
-                    />
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      onClick={() => toggleShowSecret('stripe_webhook_secret')}
-                    >
-                      {showSecrets['stripe_webhook_secret'] ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </Button>
-                  </div>
-                  <p className="text-xs text-gray-500 mt-1">Para recibir notificaciones de pagos</p>
-                </div>
-              </div>
-            )}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="outline" onClick={refreshGateways} disabled={gatewayStatus === 'loading'}>
+              Actualizar estado
+            </Button>
+            {gatewayStatus === 'error' && <span role="alert">No se pudo consultar el estado de las pasarelas.</span>}
+            {gatewayStatus === 'ready' && !gatewaySetup?.paymentsEnabled && <Badge variant="secondary">Cobros deshabilitados</Badge>}
           </div>
-
-          {/* PayPal Section */}
-          <div>
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h3 className="font-semibold text-gray-900">PayPal</h3>
-                <p className="text-sm text-gray-500">Acepta pagos con PayPal</p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Switch
-                  checked={getSettingBool('paypal_enabled')}
-                  onCheckedChange={() => toggleSetting('paypal_enabled')}
-                />
-                <Badge className={getSettingBool('paypal_enabled') ? 'bg-blue-500' : 'bg-gray-400'}>
-                  {getSettingBool('paypal_enabled') ? 'Activo' : 'Inactivo'}
-                </Badge>
-              </div>
+          <p className="text-sm text-gray-600">
+            En DigitalOcean, agrega las credenciales en deploy/docker/.env y vuelve a crear el contenedor de la API.
+          </p>
+          <div className="grid gap-4 lg:grid-cols-3">
+            {paymentGateways.map(gateway => {
+              const setup = gatewayStatus === 'ready' ? gatewaySetup?.providers.find(item => item.id === gateway.id) : undefined;
+              return (
+                <div key={gateway.id} className="space-y-3 rounded-lg border p-4">
+                  <h3 className="font-semibold">{gateway.name}</h3>
+                  {setup && (
+                    <Badge variant="secondary">
+                      {setup.mode === 'test' ? 'Pruebas' : 'Producción'} · {setup.missing.length ? 'Configuración pendiente' : 'Configuración cargada'}
+                    </Badge>
+                  )}
+                  <p className="text-sm">{gateway.description} {gateway.instructions}</p>
+                  {!!setup?.missing.length && (
+                    <ul className="list-inside list-disc break-words text-xs">
+                      {setup.missing.map(key => <li key={key}><code>{key}</code></li>)}
+                    </ul>
+                  )}
+                  <a className="text-sm font-medium text-teal-700 underline" href={gateway.url} target="_blank" rel="noreferrer">
+                    Abrir portal del proveedor
+                  </a>
+                </div>
+              );
+            })}
+            <div className="space-y-3 rounded-lg border p-4">
+              <h3 className="font-semibold">Mercado Pago</h3>
+              <Badge variant="secondary">Integración pendiente</Badge>
             </div>
-
-            {getSettingBool('paypal_enabled') && (
-              <div className="space-y-4 pl-4 border-l-2 border-blue-100">
-                <div>
-                  <Label className="text-sm font-medium">Modo</Label>
-                  <div className="flex gap-2 mt-1">
-                    <Button
-                      variant={getSettingValue('paypal_mode') === 'sandbox' ? 'default' : 'outline'}
-                      size="sm"
-                      onClick={() => updateTextSetting('paypal_mode', 'sandbox')}
-                    >
-                      Sandbox (Pruebas)
-                    </Button>
-                    <Button
-                      variant={getSettingValue('paypal_mode') === 'live' ? 'default' : 'outline'}
-                      size="sm"
-                      onClick={() => updateTextSetting('paypal_mode', 'live')}
-                    >
-                      Live (Producción)
-                    </Button>
-                  </div>
-                </div>
-
-                <div>
-                  <Label className="text-sm font-medium">Client ID (pública)</Label>
-                  <div className="flex gap-2 mt-1">
-                    <Input
-                      defaultValue={getSettingValue('paypal_client_id')}
-                      onBlur={(e) => updateTextSetting('paypal_client_id', e.target.value)}
-                      placeholder="TU_CLIENT_ID..."
-                      className="font-mono text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <Label className="text-sm font-medium">Client Secret (encriptada)</Label>
-                  <div className="flex gap-2 mt-1">
-                    <Input
-                      type={showSecrets['paypal_client_secret'] ? 'text' : 'password'}
-                      defaultValue={getSettingValue('paypal_client_secret')}
-                      onBlur={(e) => updateTextSetting('paypal_client_secret', e.target.value)}
-                      placeholder="TU_CLIENT_SECRET..."
-                      className="font-mono text-sm"
-                    />
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      onClick={() => toggleShowSecret('paypal_client_secret')}
-                    >
-                      {showSecrets['paypal_client_secret'] ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* WebPay Section (Chile) */}
-          <div className="border-t border-gray-100 pt-6">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-red-600 rounded-lg flex items-center justify-center">
-                  <Globe className="w-6 h-6 text-white" />
-                </div>
-                <div>
-                  <h3 className="font-semibold text-gray-900">WebPay (Chile)</h3>
-                  <p className="text-sm text-gray-500">Acepta pagos con tarjetas chilenas vía Transbank</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <Switch
-                  checked={getSettingBool('webpay_enabled')}
-                  onCheckedChange={() => toggleSetting('webpay_enabled')}
-                />
-                <Badge className={getSettingBool('webpay_enabled') ? 'bg-red-600' : 'bg-gray-400'}>
-                  {getSettingBool('webpay_enabled') ? 'Activo' : 'Inactivo'}
-                </Badge>
-              </div>
-            </div>
-
-            {getSettingBool('webpay_enabled') && (
-              <div className="space-y-4 pl-4 border-l-2 border-red-100">
-                <div>
-                  <Label className="text-sm font-medium">Entorno</Label>
-                  <div className="flex gap-2 mt-1">
-                    <Button
-                      variant={getSettingValue('webpay_environment') === 'integration' ? 'default' : 'outline'}
-                      size="sm"
-                      onClick={() => updateTextSetting('webpay_environment', 'integration')}
-                    >
-                      Integración (Desarrollo)
-                    </Button>
-                    <Button
-                      variant={getSettingValue('webpay_environment') === 'test' ? 'default' : 'outline'}
-                      size="sm"
-                      onClick={() => updateTextSetting('webpay_environment', 'test')}
-                    >
-                      Test (Certificación)
-                    </Button>
-                    <Button
-                      variant={getSettingValue('webpay_environment') === 'production' ? 'default' : 'outline'}
-                      size="sm"
-                      onClick={() => updateTextSetting('webpay_environment', 'production')}
-                    >
-                      Producción
-                    </Button>
-                  </div>
-                </div>
-
-                <div>
-                  <Label className="text-sm font-medium">Código de Comercio</Label>
-                  <div className="flex gap-2 mt-1">
-                    <Input
-                      defaultValue={getSettingValue('webpay_commerce_code')}
-                      onBlur={(e) => updateTextSetting('webpay_commerce_code', e.target.value)}
-                      placeholder="5970XXXXXXX"
-                      className="font-mono text-sm"
-                    />
-                  </div>
-                  <p className="text-xs text-gray-500 mt-1">
-                    Código de comercio proporcionado por Transbank
-                  </p>
-                </div>
-
-                <div>
-                  <Label className="text-sm font-medium">API Key (encriptada)</Label>
-                  <div className="flex gap-2 mt-1">
-                    <Input
-                      type={showSecrets['webpay_api_key'] ? 'text' : 'password'}
-                      defaultValue={getSettingValue('webpay_api_key')}
-                      onBlur={(e) => updateTextSetting('webpay_api_key', e.target.value)}
-                      placeholder="Tu API Key de WebPay"
-                      className="font-mono text-sm"
-                    />
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      onClick={() => toggleShowSecret('webpay_api_key')}
-                    >
-                      {showSecrets['webpay_api_key'] ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </Button>
-                  </div>
-                  <p className="text-xs text-gray-500 mt-1">
-                    API Key secreta proporcionada por Transbank
-                  </p>
-                </div>
-
-                <div className="p-4 bg-blue-50 rounded-lg">
-                  <p className="text-sm text-blue-800">
-                    <strong>Nota:</strong> Para usar WebPay en producción, debes completar el proceso de certificación con Transbank.
-                    Usa el modo Integración para desarrollo y Test para certificación.
-                  </p>
-                </div>
-              </div>
-            )}
           </div>
 
           {/* General Payment Settings */}
@@ -545,31 +367,7 @@ export default function SettingsManagement() {
       <Card className="bg-gray-50">
         <CardContent className="p-6">
           <h3 className="font-semibold text-gray-900 mb-4">Estado del Sistema</h3>
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-            <div className="flex items-center gap-2">
-              {getSettingBool('stripe_enabled') ? (
-                <CheckCircle className="w-5 h-5 text-green-500" />
-              ) : (
-                <AlertCircle className="w-5 h-5 text-gray-400" />
-              )}
-              <span className="text-sm">Stripe</span>
-            </div>
-            <div className="flex items-center gap-2">
-              {getSettingBool('paypal_enabled') ? (
-                <CheckCircle className="w-5 h-5 text-green-500" />
-              ) : (
-                <AlertCircle className="w-5 h-5 text-gray-400" />
-              )}
-              <span className="text-sm">PayPal</span>
-            </div>
-            <div className="flex items-center gap-2">
-              {getSettingBool('webpay_enabled') ? (
-                <CheckCircle className="w-5 h-5 text-green-500" />
-              ) : (
-                <AlertCircle className="w-5 h-5 text-gray-400" />
-              )}
-              <span className="text-sm">WebPay</span>
-            </div>
+          <div className="grid grid-cols-2 gap-4">
             <div className="flex items-center gap-2">
               {getSettingBool('booking_com_enabled') ? (
                 <CheckCircle className="w-5 h-5 text-green-500" />

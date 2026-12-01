@@ -133,7 +133,7 @@ const requireRole = (roles) => {
 let stripe;
 try {
   const stripeSecret = process.env.STRIPE_SECRET_KEY;
-  if (stripeSecret && stripeSecret.startsWith('sk_')) {
+  if (stripeSecret && /^sk_(test|live)_/.test(stripeSecret)) {
     stripe = require('stripe')(stripeSecret);
   }
 } catch (e) {
@@ -173,9 +173,10 @@ let webpayEnvironment = process.env.WEBPAY_ENVIRONMENT || 'integration';
 
 const initWebPay = () => {
   try {
-    if (process.env.WEBPAY_ENABLED === 'true') {
+    if (process.env.WEBPAY_ENABLED === 'true' && ['production', 'integration', 'test'].includes(webpayEnvironment)) {
       // Configurar WebPay según el entorno
       if (webpayEnvironment === 'production') {
+        if (!process.env.WEBPAY_COMMERCE_CODE || !process.env.WEBPAY_API_KEY) return false;
         WebpayPlus.configureForProduction(webpayCommerceCode, webpayApiKey);
       } else if (webpayEnvironment === 'test') {
         WebpayPlus.configureForTesting();
@@ -696,6 +697,43 @@ app.put('/api/settings/:key', authenticateToken, requireRole(['admin']), async (
   }
 });
 
+// Report the credentials actually loaded by the checkout, without returning secrets.
+app.get('/api/payment-gateways', authenticateToken, requireRole(['admin']), (_req, res) => {
+  const stripeMode = process.env.STRIPE_SECRET_KEY?.startsWith('sk_live_') ? 'live' : 'test';
+  const stripePublicKey = process.env.STRIPE_PUBLISHABLE_KEY || '';
+  const webpayProduction = webpayEnvironment === 'production';
+  const providers = [
+    {
+      id: 'stripe',
+      mode: stripeMode,
+      missing: [
+        !stripe && 'STRIPE_SECRET_KEY',
+        !stripePublicKey.startsWith(`pk_${stripeMode}_`) && 'STRIPE_PUBLISHABLE_KEY',
+        !(process.env.STRIPE_WEBHOOK_SECRET || '').startsWith('whsec_') && 'STRIPE_WEBHOOK_SECRET',
+      ].filter(Boolean),
+    },
+    {
+      id: 'paypal',
+      mode: process.env.PAYPAL_MODE === 'live' ? 'live' : 'test',
+      missing: [
+        !process.env.PAYPAL_CLIENT_ID && 'PAYPAL_CLIENT_ID',
+        !process.env.PAYPAL_CLIENT_SECRET && 'PAYPAL_CLIENT_SECRET',
+      ].filter(Boolean),
+    },
+    {
+      id: 'webpay',
+      mode: webpayProduction ? 'live' : 'test',
+      missing: [
+        process.env.WEBPAY_ENABLED !== 'true' && 'WEBPAY_ENABLED',
+        webpayProduction && !process.env.WEBPAY_COMMERCE_CODE && 'WEBPAY_COMMERCE_CODE',
+        webpayProduction && !process.env.WEBPAY_API_KEY && 'WEBPAY_API_KEY',
+        !['production', 'integration', 'test'].includes(webpayEnvironment) && 'WEBPAY_ENVIRONMENT',
+      ].filter(Boolean),
+    },
+  ];
+  res.set('Cache-Control', 'no-store').json({ paymentsEnabled: process.env.PAYMENTS_ENABLED !== 'false', providers });
+});
+
 // Get public payment config (for frontend)
 app.get('/api/config/payments', async (req, res) => {
   try {
@@ -705,7 +743,7 @@ app.get('/api/config/payments', async (req, res) => {
     
     const config = { whatsapp_booking_enabled: bookingWhatsApp.configured() };
     result.rows.forEach(row => {
-      if (row.key === 'stripe_enabled' || row.key === 'paypal_enabled') {
+      if (['stripe_enabled', 'paypal_enabled', 'webpay_enabled'].includes(row.key)) {
         config[row.key] = row.value === 'true';
       } else if (row.key === 'payment_tax_rate') {
         config[row.key] = parseFloat(row.value) || 0;
@@ -714,6 +752,10 @@ app.get('/api/config/payments', async (req, res) => {
       }
     });
     
+    if (process.env.STRIPE_PUBLISHABLE_KEY) config.stripe_publishable_key = process.env.STRIPE_PUBLISHABLE_KEY;
+    if (process.env.PAYPAL_CLIENT_ID) config.paypal_client_id = process.env.PAYPAL_CLIENT_ID;
+    if (process.env.PAYPAL_MODE) config.paypal_mode = process.env.PAYPAL_MODE;
+
     if (process.env.PAYMENTS_ENABLED === 'false') {
       Object.assign(config, { stripe_enabled: false, paypal_enabled: false, webpay_enabled: false });
     }

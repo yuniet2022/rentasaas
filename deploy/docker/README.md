@@ -40,3 +40,17 @@ docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
   < ../../backend/migrations/booking-charge-details.sql
 docker compose up -d --build --wait
 ```
+
+### Preparar las pasarelas de pago
+
+En **Configuración → Configuración de Pagos**, el administrador puede abrir el portal de cada proveedor y comprobar qué variables faltan. El panel muestra si la API cargó la configuración y el entorno seleccionado. Para comprobar la validez de las credenciales y los pagos hace falta una prueba con el proveedor.
+
+Agrega únicamente las variables de las pasarelas que quieras preparar a `deploy/docker/.env`. Usa `.env.example` como referencia y conserva las variables existentes.
+
+| Método | Moneda prevista | Variables |
+| --- | --- | --- |
+| Stripe, para Visa y otras tarjetas | USD o CLP | `STRIPE_PUBLISHABLE_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`. Usa claves de prueba de la misma cuenta. El endpoint del webhook es `https://<dominio>/api/webhooks/stripe`. |
+| PayPal | USD | `PAYPAL_CLIENT_ID`, `PAYPAL_CLIENT_SECRET` y `PAYPAL_MODE=sandbox`. |
+| Transbank Webpay Plus | CLP | `WEBPAY_ENABLED=true` y `WEBPAY_ENVIRONMENT=integration` usan las credenciales de prueba del SDK. Producción requiere el código de comercio y la clave de Transbank. |
+
+Aplica cambios de configuración con `docker compose up -d --wait api` desde `deploy/docker` y pulsa **Actualizar estado** en el panel. Este Compose mantiene deshabilitado el inicio de pagos. Mercado Pago y el cobro desde el enlace de Booking.com requieren integración adicional.

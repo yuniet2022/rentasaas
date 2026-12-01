@@ -270,7 +270,15 @@ export const statsAPI = {
 
 // ==================== SETTINGS API ====================
 
+interface GatewaySetupStatus {
+  paymentsEnabled: boolean;
+  providers: Array<{ id: string; mode: 'test' | 'live'; missing: string[] }>;
+}
+
 export const settingsAPI = {
+  getGatewaySetup: (): Promise<GatewaySetupStatus> => fetchAPI('/payment-gateways'),
+
+
   getAll: () => fetchAPI('/settings'),
   
   getByCategory: (category: string) => fetchAPI(`/settings/${category}`),
