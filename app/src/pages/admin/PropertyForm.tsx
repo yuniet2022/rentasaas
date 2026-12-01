@@ -8,6 +8,7 @@ import { Switch } from '@/components/ui/switch';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { User } from '@/types/user';
 import { usersAPI } from '@/services/api';
+import { useAuth } from '@/contexts/AuthContext';
 import { useData } from '@/contexts/DataContext';
 import { navigateTo } from '@/navigation';
 import { toast } from 'sonner';
@@ -30,6 +31,7 @@ const categories = [
   'Vida Junto al Lago',
   'Vida de Surf',
   'Vida Urbana',
+  'Apartamento',
   'Casa',
   'Hotel',
   'Restaurante',
@@ -39,6 +41,10 @@ export default function PropertyForm() {
   const path = window.location.pathname;
   const id = path.includes('/edit') ? path.split('/')[3] : null;
   const isEditing = Boolean(id);
+  const { user } = useAuth();
+  const isOwner = user?.role === 'owner';
+  const backPath = isOwner ? '/dashboard/my-properties' : '/dashboard/properties';
+  const [saving, setSaving] = useState(false);
   
   const { managedProperties: properties, addProperty, updateProperty } = useData();
 
@@ -47,7 +53,7 @@ export default function PropertyForm() {
     description: '',
     location: '',
     address: '',
-    category: categories[0],
+    category: isOwner ? 'Apartamento' : categories[0],
     guests: 2,
     bedrooms: 1,
     bathrooms: 1,
@@ -55,15 +61,16 @@ export default function PropertyForm() {
     images: [] as string[],
     amenities: [] as string[],
     featured: false,
-    isActive: true,
+    isActive: !isOwner,
     ownerId: null as number | null,
   });
 
   const [owners, setOwners] = useState<User[]>([]);
   useEffect(() => {
+    if (isOwner) return;
     usersAPI.getAll().then((users: User[]) => setOwners(users.filter(user => user.role === 'owner')))
       .catch(() => toast.error('No se pudieron cargar los dueños'));
-  }, []);
+  }, [isOwner]);
   const [newImageUrl, setNewImageUrl] = useState('');
 
   useEffect(() => {
@@ -93,11 +100,12 @@ export default function PropertyForm() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (formData.images.length === 0) {
+    if ((!isOwner || formData.isActive) && formData.images.length === 0) {
       toast.error('Agrega al menos una imagen');
       return;
     }
 
+    setSaving(true);
     try {
       if (isEditing && id) {
         await updateProperty(id, { ...formData, rating: 4.5 });
@@ -106,9 +114,11 @@ export default function PropertyForm() {
         await addProperty({ ...formData, rating: 4.5, assignedCleaners: [], bookingIds: [] });
         toast.success('Propiedad creada');
       }
-      navigateTo('/dashboard/properties');
+      navigateTo(backPath);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo guardar el activo');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -135,16 +145,25 @@ export default function PropertyForm() {
     });
   };
 
+  if (isEditing && !properties.some(property => String(property.id) === id)) {
+    return (
+      <div className="space-y-3">
+        <p>La propiedad no está disponible.</p>
+        <Button variant="outline" onClick={() => navigateTo(backPath)}>Volver a propiedades</Button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex items-center gap-4">
-        <Button variant="ghost" size="icon" onClick={() => navigateTo('/dashboard/properties')}>
+        <Button variant="ghost" size="icon" onClick={() => navigateTo(backPath)}>
           <ArrowLeft className="w-5 h-5" />
         </Button>
         <div>
           <h1 className="text-2xl font-bold text-gray-900">
-            {isEditing ? 'Editar Propiedad' : 'Nueva Propiedad'}
+            {isEditing ? 'Editar propiedad' : isOwner ? 'Agregar apartamento' : 'Nueva propiedad'}
           </h1>
           <p className="text-gray-500">
             {isEditing ? 'Actualiza los detalles de la propiedad' : 'Completa la información del nuevo alojamiento'}
@@ -153,13 +172,13 @@ export default function PropertyForm() {
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
-        <label className="block text-sm">Dueño del activo
+        {!isOwner && <label className="block text-sm">Dueño del activo
           <select className="mt-1 block w-full rounded-md border bg-white p-2" value={formData.ownerId ?? ''}
             onChange={event => setFormData(previous => ({ ...previous, ownerId: event.target.value ? Number(event.target.value) : null }))}>
             <option value="">Sin dueño asignado</option>
             {owners.map(owner => <option key={owner.id} value={owner.id}>{owner.firstName} {owner.lastName}</option>)}
           </select>
-        </label>
+        </label>}
         <div className="grid lg:grid-cols-3 gap-6">
           {/* Main Info */}
           <div className="lg:col-span-2 space-y-6">
@@ -363,7 +382,7 @@ export default function PropertyForm() {
                 <CardTitle>Configuración</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="flex items-center justify-between">
+                {!isOwner && <div className="flex items-center justify-between">
                   <div>
                     <Label className="font-medium">Propiedad destacada</Label>
                     <p className="text-sm text-gray-500">Aparecerá en la página principal</p>
@@ -372,7 +391,7 @@ export default function PropertyForm() {
                     checked={formData.featured}
                     onCheckedChange={(checked) => setFormData({ ...formData, featured: checked })}
                   />
-                </div>
+                </div>}
 
                 <div className="flex items-center justify-between">
                   <div>
@@ -392,12 +411,12 @@ export default function PropertyForm() {
                 type="button"
                 variant="outline"
                 className="flex-1"
-                onClick={() => navigateTo('/dashboard/properties')}
+                onClick={() => navigateTo(backPath)}
               >
                 Cancelar
               </Button>
-              <Button type="submit" className="flex-1 bg-teal-600 hover:bg-teal-700">
-                {isEditing ? 'Guardar cambios' : 'Crear propiedad'}
+              <Button type="submit" disabled={saving} className="flex-1 bg-teal-600 hover:bg-teal-700">
+                {saving ? 'Guardando…' : isEditing ? 'Guardar cambios' : formData.isActive ? 'Crear propiedad' : 'Guardar borrador'}
               </Button>
             </div>
           </div>

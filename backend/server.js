@@ -804,20 +804,26 @@ app.get('/api/properties/:id', async (req, res) => {
   }
 });
 
-// Create property (Admin only)
-app.post('/api/properties', authenticateToken, requireRole(['admin']), async (req, res) => {
+// Create property (Admin or owner)
+app.post('/api/properties', authenticateToken, requireRole(['admin', 'owner']), async (req, res) => {
   try {
     const {
       title, description, location, address, category,
       guests, bedrooms, bathrooms, pricePerNight,
-      images, amenities, featured, ownerId
+      images, amenities, featured, ownerId, isActive
     } = req.body;
 
+    const isOwner = req.user.role === 'owner';
+    const active = isOwner ? isActive === true : isActive !== false;
+    if (isOwner && active && (!Array.isArray(images) || !images.some(image => typeof image === 'string' && image.trim()))) {
+      return res.status(400).json({ error: 'Agrega al menos una imagen antes de publicar' });
+    }
+
     const result = await query(
-      `INSERT INTO properties (title, description, location, address, category, guests, bedrooms, bathrooms, price_per_night, images, amenities, featured, owner_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+      `INSERT INTO properties (title, description, location, address, category, guests, bedrooms, bathrooms, price_per_night, images, amenities, featured, owner_id, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
        RETURNING *`,
-      [title, description, location, address, category, guests, bedrooms, bathrooms, pricePerNight, images, amenities, featured, ownerId]
+      [title, description, location, address, category, guests, bedrooms, bathrooms, pricePerNight, images, amenities, isOwner ? false : featured, isOwner ? req.user.id : ownerId, active]
     );
 
     const p = result.rows[0];
@@ -846,8 +852,8 @@ app.post('/api/properties', authenticateToken, requireRole(['admin']), async (re
   }
 });
 
-// Update property (Admin only)
-app.put('/api/properties/:id', authenticateToken, requireRole(['admin']), async (req, res) => {
+// Update property (Admin or owner)
+app.put('/api/properties/:id', authenticateToken, requireRole(['admin', 'owner']), async (req, res) => {
   try {
     const {
       title, description, location, address, category,
@@ -855,16 +861,25 @@ app.put('/api/properties/:id', authenticateToken, requireRole(['admin']), async 
       images, amenities, featured, isActive, ownerId
     } = req.body;
 
+    const isOwner = req.user.role === 'owner';
+    if (isOwner && typeof isActive !== 'boolean') {
+      return res.status(400).json({ error: 'Selecciona el estado de la propiedad' });
+    }
+    if (isOwner && isActive && (!Array.isArray(images) || !images.some(image => typeof image === 'string' && image.trim()))) {
+      return res.status(400).json({ error: 'Agrega al menos una imagen antes de publicar' });
+    }
+
     const result = await query(
       `UPDATE properties 
        SET title = $1, description = $2, location = $3, address = $4, category = $5,
            guests = $6, bedrooms = $7, bathrooms = $8, price_per_night = $9,
-           images = $10, amenities = $11, featured = $12, is_active = $13, owner_id = $14,
+           images = $10, amenities = $11, featured = CASE WHEN $16::boolean THEN featured ELSE $12 END,
+           is_active = $13, owner_id = CASE WHEN $16::boolean THEN owner_id ELSE $14 END,
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = $15
+       WHERE id = $15 AND (NOT $16::boolean OR owner_id = $17)
        RETURNING *`,
       [title, description, location, address, category, guests, bedrooms, bathrooms, 
-       pricePerNight, images, amenities, featured, isActive, ownerId, req.params.id]
+       pricePerNight, images, amenities, featured, isActive, ownerId, req.params.id, isOwner, req.user.id]
     );
 
     if (result.rows.length === 0) {
@@ -1061,7 +1076,8 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client']), a
 
     const insertBooking = `INSERT INTO bookings
       (property_id, client_id, check_in, check_out, guests, total_price, guest_name, guest_email, guest_phone, special_requests, source, status)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending')
+      SELECT id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending'
+      FROM properties WHERE id=$1 AND is_active
       RETURNING *`;
     const params = [propertyId, req.user.id, checkIn, checkOut, guests, totalPrice, guestName, guestEmail, guestPhone, specialRequests, source];
     const result = whatsappRecipient && bookingWhatsApp.configured()
@@ -1072,6 +1088,7 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client']), a
       : await query(insertBooking, params);
 
     const b = result.rows[0];
+    if (!b) return res.status(404).json({ error: 'Alojamiento no disponible' });
     res.status(201).json({
       id: b.id,
       propertyId: b.property_id,

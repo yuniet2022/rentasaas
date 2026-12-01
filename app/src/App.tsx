@@ -49,8 +49,8 @@ function getRoute() {
 
 function getDashboardRoute() {
   const path = window.location.pathname;
-  if (path.includes('/properties/new')) return 'properties-new';
-  if (path.includes('/properties/') && path.includes('/edit')) return 'properties-edit';
+  if (path.includes('/properties/new') || path.includes('/my-properties/new')) return 'properties-new';
+  if ((path.includes('/properties/') || path.includes('/my-properties/')) && path.includes('/edit')) return 'properties-edit';
   if (path.includes('/properties')) return 'properties';
   if (path.includes('/bookings')) return 'bookings';
   if (path.includes('/booking-com')) return 'booking-com';
@@ -124,9 +124,9 @@ function AppContent() {
         case 'properties':
           return isAdmin ? <PropertiesManagement /> : <AccountSettings />;
         case 'properties-new':
-          return isAdmin ? <PropertyForm /> : <AccountSettings />;
+          return isAdmin || isOwner ? <PropertyForm key={window.location.pathname} /> : <AccountSettings />;
         case 'properties-edit':
-          return isAdmin ? <PropertyForm /> : <AccountSettings />;
+          return isAdmin || isOwner ? <PropertyForm key={window.location.pathname} /> : <AccountSettings />;
         case 'bookings':
           return isAdmin ? <BookingsManagement /> : <AccountSettings />;
         case 'booking-com':

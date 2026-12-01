@@ -94,7 +94,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const addProperty = async (property: Omit<Property, 'id' | 'createdAt'>) => {
     try {
       const newProperty = await propertiesAPI.create(property);
-      setProperties(prev => [...prev, newProperty]);
+      if (newProperty.isActive) setProperties(prev => [...prev, newProperty]);
       setManagedProperties(prev => [...prev, newProperty]);
     } catch (error) {
       console.error('Error adding property:', error);
@@ -105,7 +105,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const updateProperty = async (id: string, updates: Partial<Property>) => {
     try {
       const updated = await propertiesAPI.update(id, updates);
-      setProperties(prev => prev.map(p => String(p.id) === String(id) ? { ...p, ...updated } : p));
+      setProperties(prev => {
+        const others = prev.filter(property => String(property.id) !== String(id));
+        return updated.isActive ? [...others, updated] : others;
+      });
       setManagedProperties(prev => prev.map(p => String(p.id) === String(id) ? { ...p, ...updated } : p));
     } catch (error) {
       console.error('Error updating property:', error);

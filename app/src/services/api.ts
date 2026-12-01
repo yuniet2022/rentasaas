@@ -155,6 +155,7 @@ export const propertiesAPI = {
     images: string[];
     amenities: string[];
     featured: boolean;
+    isActive?: boolean;
     ownerId?: number | null;
   }) =>
     fetchAPI('/properties', {

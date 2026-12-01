@@ -3,6 +3,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useData } from '@/contexts/DataContext';
 import { navigateTo } from '@/navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
   Home,
@@ -260,7 +261,10 @@ export default function OwnerDashboard() {
       {/* My Properties */}
       <Card>
         <CardHeader>
-          <CardTitle>Mis Propiedades</CardTitle>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle>Mis propiedades</CardTitle>
+            <Button onClick={() => navigateTo('/dashboard/my-properties/new')}>Agregar apartamento</Button>
+          </div>
         </CardHeader>
         <CardContent>
           <div className="space-y-4">
@@ -285,7 +289,7 @@ export default function OwnerDashboard() {
                     />
                     <div className="flex-1">
                       <h3 className="font-semibold text-gray-900">{property.title}</h3>
-                      <p className="text-sm text-gray-500">{property.location}</p>
+                      <p className="text-sm text-gray-500">{property.location} · {property.isActive ? 'Publicado' : 'Borrador'}</p>
                       <div className="flex flex-wrap gap-4 mt-2 text-sm">
                         <span className="flex items-center gap-1">
                           <Calendar className="w-4 h-4 text-blue-500" />
@@ -308,6 +312,8 @@ export default function OwnerDashboard() {
                     <div className="text-right">
                       <p className="text-lg font-bold text-teal-600">${(totalRevenue - totalSuppliesCost).toLocaleString('es-CA')}</p>
                       <p className="text-xs text-gray-500">Ganancia neta</p>
+                      <Button variant="outline" size="sm" className="mt-2"
+                        onClick={() => navigateTo(`/dashboard/my-properties/${property.id}/edit`)}>Editar</Button>
                     </div>
                   </div>
                 );
@@ -315,7 +321,7 @@ export default function OwnerDashboard() {
             ) : (
               <div className="text-center py-8 text-gray-500">
                 <Home className="w-12 h-12 mx-auto mb-3 text-gray-300" />
-                <p>No tienes propiedades asignadas</p>
+                <p>Todavía no tienes propiedades</p>
               </div>
             )}
           </div>
