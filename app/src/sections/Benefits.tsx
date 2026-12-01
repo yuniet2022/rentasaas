@@ -78,7 +78,7 @@ export default function Benefits() {
             </h2>
             <p className="text-gray-600 text-lg mb-8">
               Descubre hoteles boutique para surfistas, alquileres vacacionales en la
-              montaña y alojamientos únicos en British Columbia y Alberta. ¡Reserva tus
+              montaña y alojamientos en distintos destinos de Chile. ¡Reserva tus
               próximas vacaciones directamente y ahorra!
             </p>
 

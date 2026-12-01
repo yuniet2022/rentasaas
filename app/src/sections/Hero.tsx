@@ -67,8 +67,9 @@ export default function Hero({ onSearch, showDestination = true, buttonText = 'B
       {/* Background Image with Parallax */}
       <div className="absolute inset-0">
         <img
-          src="https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=1920&q=80"
-          alt="Mountain landscape"
+          src="/chile/santiago.webp"
+          fetchPriority="high"
+          alt="Santiago y la cordillera de los Andes"
           className="w-full h-full object-cover scale-110"
           style={{
             transform: isVisible ? 'scale(1)' : 'scale(1.1)',
@@ -97,27 +98,15 @@ export default function Hero({ onSearch, showDestination = true, buttonText = 'B
       {/* Content */}
       <div className="relative z-10 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-24 pb-12">
         <div className="text-center mb-10">
-          {/* Badge */}
-          <div
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 backdrop-blur-sm border border-white/20 mb-6 transition-all duration-700 ${
-              isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4'
-            }`}
-          >
-            <span className="w-2 h-2 bg-teal-400 rounded-full animate-pulse" />
-            <span className="text-white/90 text-sm font-medium">
-              Más de 50 propiedades exclusivas
-            </span>
-          </div>
-
           {/* Title */}
           <h1
             className={`text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-bold text-white mb-6 transition-all duration-700 delay-100 ${
               isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'
             }`}
           >
-            <span className="block">ALQUILERES</span>
+            <span className="block">TU PRÓXIMA ESTADÍA</span>
             <span className="block gradient-text bg-gradient-to-r from-teal-300 via-cyan-300 to-blue-300 bg-clip-text text-transparent">
-              VACACIONALES
+              EN CHILE
             </span>
           </h1>
 
@@ -127,8 +116,7 @@ export default function Hero({ onSearch, showDestination = true, buttonText = 'B
               isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'
             }`}
           >
-            Descubre alquileres vacacionales únicos en British Columbia y Alberta.
-            Vive experiencias inolvidables en la montaña, junto al lago o en la costa.
+            Explora Santiago, los cerros de Valparaíso y el desierto de Atacama.
           </p>
         </div>
 

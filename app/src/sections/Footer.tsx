@@ -1,4 +1,5 @@
 import { Mountain, Facebook, Instagram, Linkedin, Youtube, Mail } from 'lucide-react';
+import { destinations } from '@/data/properties';
 import { navigateTo } from '@/navigation';
 
 interface FooterProps {
@@ -19,12 +20,6 @@ const footerLinks = {
     { label: 'Carreras', href: '#' },
     { label: 'Prensa', href: '#' },
   ],
-  properties: [
-    { label: 'Whistler', href: '#' },
-    { label: 'Harrison Hot Springs', href: '#' },
-    { label: 'Ucluelet', href: '#' },
-    { label: 'Rocky Mountains', href: '#' },
-  ],
   support: [
     { label: 'Centro de ayuda', href: '#' },
     { label: 'Política de cancelación', href: '#' },
@@ -37,7 +32,7 @@ export default function Footer({
   isClientSite = false, 
   companyName = 'LIFTYLIFE',
   logoUrl,
-  description = 'Descubre alquileres vacacionales únicos en British Columbia y Alberta. Vive experiencias inolvidables.',
+  description = 'Encuentra alojamientos y explora destinos en Chile.',
   instagramUrl = '#',
   email,
   phone,
@@ -125,14 +120,14 @@ export default function Footer({
             <div>
               <h3 className="font-semibold text-white mb-4">Destinos</h3>
               <ul className="space-y-3">
-                {footerLinks.properties.map((link) => (
-                  <li key={link.label}>
-                    <button
-                      onClick={() => navigateTo('/dashboard/properties')}
+                {destinations.map((destination) => (
+                  <li key={destination.id}>
+                    <a
+                      href={`#destino-${destination.id}`}
                       className="text-gray-400 hover:text-teal-400 text-sm transition-colors"
                     >
-                      {link.label}
-                    </button>
+                      {destination.name}
+                    </a>
                   </li>
                 ))}
               </ul>

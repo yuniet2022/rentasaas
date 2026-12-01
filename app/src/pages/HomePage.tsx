@@ -7,7 +7,6 @@ import Hero from '@/sections/Hero';
 import Destinations from '@/sections/Destinations';
 import Properties from '@/sections/Properties';
 import Benefits from '@/sections/Benefits';
-import Testimonials from '@/sections/Testimonials';
 import Contact from '@/sections/Contact';
 import Footer from '@/sections/Footer';
 
@@ -44,11 +43,11 @@ const getTenantConfig = () => {
     isClientSite: false,
     companyName: 'LIFTYLIFE',
     logoUrl: '',
-    description: 'Descubre alquileres vacacionales únicos en British Columbia y Alberta. Vive experiencias inolvidables.',
+    description: 'Encuentra alojamientos y explora destinos en Chile.',
     instagramUrl: '#',
-    email: '',
+    email: 'soporte@liftylife.com',
     phone: '',
-    location: '',
+    location: 'Chile',
     showDestination: true,
     searchButtonText: 'Buscar propiedades',
   };
@@ -131,11 +130,12 @@ export default function HomePage() {
           showDestination={tenantConfig.showDestination}
           buttonText={tenantConfig.searchButtonText}
         />
-        {!tenantConfig.isClientSite && <Destinations />}
+        <Destinations onSelect={destination => handleSearch({
+          destination, checkIn: undefined, checkOut: undefined, guests: 1, selectedAmenities: [],
+        })} />
         <Properties filters={searchFilters} />
         <Benefits />
-        <Testimonials />
-        <Contact />
+        <Contact email={tenantConfig.email} phone={tenantConfig.phone} location={tenantConfig.location} />
       </main>
       <Footer 
         isClientSite={tenantConfig.isClientSite}

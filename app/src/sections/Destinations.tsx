@@ -1,96 +1,43 @@
-import { useEffect, useRef, useState } from 'react';
-import { MapPin, ArrowRight } from 'lucide-react';
+import { ArrowRight, MapPin } from 'lucide-react';
 import { destinations } from '@/data/properties';
 
-export default function Destinations() {
-  const [isVisible, setIsVisible] = useState(false);
-  const sectionRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setIsVisible(true);
-          observer.disconnect();
-        }
-      },
-      { threshold: 0.2 }
-    );
-
-    if (sectionRef.current) {
-      observer.observe(sectionRef.current);
-    }
-
-    return () => observer.disconnect();
-  }, []);
-
+export default function Destinations({ onSelect }: { onSelect: (destination: string) => void }) {
   return (
-    <section
-      id="destinations"
-      ref={sectionRef}
-      className="py-20 bg-gradient-to-b from-gray-50 to-white"
-    >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Header */}
-        <div
-          className={`text-center mb-12 transition-all duration-700 ${
-            isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-8'
-          }`}
-        >
-          <span className="inline-block px-4 py-1.5 bg-teal-100 text-teal-700 text-sm font-medium rounded-full mb-4">
-            Explora Canadá
-          </span>
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-gray-900 mb-4">
-            Destinos Populares
-          </h2>
-          <p className="text-gray-600 text-lg max-w-2xl mx-auto">
-            Descubre los mejores destinos en British Columbia y Alberta. Desde montañas
-            nevadas hasta playas tranquilas.
-          </p>
-        </div>
-
-        {/* Destinations Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {destinations.map((destination, index) => (
-            <div
-              key={destination.id}
-              className={`group relative overflow-hidden rounded-2xl cursor-pointer card-hover transition-all duration-700 ${
-                isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-12'
-              }`}
-              style={{ transitionDelay: `${index * 100}ms` }}
-            >
-              {/* Image */}
-              <div className="aspect-[3/4] overflow-hidden">
-                <img
-                  src={destination.image}
-                  alt={destination.name}
-                  className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
-                />
+    <section id="destinations" className="scroll-mt-20 bg-gray-50 py-16 sm:py-24">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <h2 className="text-3xl font-bold text-gray-900 sm:text-5xl">Destinos en Chile</h2>
+        <div className="mt-8 grid gap-6 md:grid-cols-3">
+          {destinations.map(destination => (
+            <article key={destination.id} id={`destino-${destination.id}`}
+              className="scroll-mt-24 overflow-hidden rounded-2xl border bg-white">
+              <img src={destination.image} alt={destination.alt} loading="lazy" decoding="async"
+                className="aspect-[4/3] w-full object-cover" />
+              <div className="p-5">
+                <p className="flex items-center gap-1.5 text-sm text-gray-600">
+                  <MapPin className="h-4 w-4" aria-hidden="true" />{destination.region}
+                </p>
+                <h3 className="mt-2 text-xl font-bold text-gray-900">{destination.name}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-gray-600">{destination.description}</p>
+                <button type="button" onClick={() => onSelect(destination.name)}
+                  className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-teal-700 hover:underline">
+                  Ver alojamientos <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
               </div>
-
-              {/* Overlay */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-
-              {/* Content */}
-              <div className="absolute bottom-0 left-0 right-0 p-5">
-                <div className="flex items-center gap-1 text-white/80 text-sm mb-2">
-                  <MapPin className="w-4 h-4" />
-                  <span>{destination.propertyCount} propiedades</span>
-                </div>
-                <h3 className="text-xl font-bold text-white mb-3">
-                  {destination.name}
-                </h3>
-                <div className="flex items-center gap-2 text-teal-400 text-sm font-medium opacity-0 translate-y-4 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300">
-                  <span>Explorar</span>
-                  <ArrowRight className="w-4 h-4" />
-                </div>
-              </div>
-
-              {/* Hover Border Effect */}
-              <div className="absolute inset-0 border-2 border-transparent group-hover:border-teal-400 rounded-2xl transition-colors duration-300" />
-            </div>
+            </article>
           ))}
         </div>
+        <details className="mt-6 text-xs text-gray-600">
+          <summary className="cursor-pointer">Créditos de las fotografías</summary>
+          <ul className="mt-2 space-y-1">
+            {destinations.map(destination => (
+              <li key={destination.id}>
+                {destination.name} · {destination.author} · <a className="underline" href={destination.source}>Wikimedia Commons</a>
+                {' · '}<a className="underline" href={destination.licenseUrl}>{destination.license}</a>
+                {' · Imagen redimensionada y convertida a WebP'}
+              </li>
+            ))}
+          </ul>
+        </details>
       </div>
     </section>
   );

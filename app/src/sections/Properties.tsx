@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Star, Users, Bed, Bath, Wifi, Car, Wind, ChefHat, PawPrint, Baby, Droplets, Waves, Flame, Heart, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { properties } from '@/data/properties';
-import type { Property } from '@/types/property';
+import { useData } from '@/contexts/DataContext';
+import type { Property } from '@/types/user';
 
 interface PropertiesProps {
   filters?: {
@@ -65,7 +65,7 @@ function PropertyCard({ property, index, isVisible }: { property: Property; inde
       {/* Image Carousel */}
       <div className="relative aspect-[4/3] overflow-hidden">
         <img
-          src={property.images[currentImage]}
+          src={property.images[currentImage] || '/chile/santiago.webp'}
           alt={property.title}
           className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
         />
@@ -177,12 +177,7 @@ function PropertyCard({ property, index, isVisible }: { property: Property; inde
             <span className="text-2xl font-bold text-teal-600">${property.pricePerNight}</span>
             <span className="text-gray-500 text-sm">/noche</span>
           </div>
-          <Button
-            size="sm"
-            className="bg-teal-600 hover:bg-teal-700 text-white"
-          >
-            Ver detalles
-          </Button>
+
         </div>
       </div>
     </div>
@@ -190,6 +185,7 @@ function PropertyCard({ property, index, isVisible }: { property: Property; inde
 }
 
 export default function Properties({ filters }: PropertiesProps) {
+  const { properties, isLoading } = useData();
   const [isVisible, setIsVisible] = useState(false);
   const [visibleCount, setVisibleCount] = useState(6);
   const sectionRef = useRef<HTMLDivElement>(null);
@@ -217,7 +213,8 @@ export default function Properties({ filters }: PropertiesProps) {
     if (!filters) return true;
 
     // Filter by destination
-    if (filters.destination && !property.location.toLowerCase().includes(filters.destination.toLowerCase())) {
+    const normalize = (value: string) => value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (filters.destination.trim() && !normalize(property.location).includes(normalize(filters.destination.trim()))) {
       return false;
     }
 
@@ -255,14 +252,14 @@ export default function Properties({ filters }: PropertiesProps) {
         >
           <div>
             <span className="inline-block px-4 py-1.5 bg-teal-100 text-teal-700 text-sm font-medium rounded-full mb-4">
-              Propiedades Exclusivas
+              Catálogo
             </span>
             <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-gray-900">
-              Nuestras Mejores Propiedades
+              Alojamientos
             </h2>
           </div>
           <p className="text-gray-600 max-w-md">
-            {filteredProperties.length} propiedades disponibles para tu próxima aventura
+            {filteredProperties.length} alojamientos publicados que coinciden con la búsqueda
           </p>
         </div>
 
@@ -284,10 +281,10 @@ export default function Properties({ filters }: PropertiesProps) {
               <Search className="w-10 h-10 text-gray-400" />
             </div>
             <h3 className="text-xl font-semibold text-gray-900 mb-2">
-              No se encontraron propiedades
+              {isLoading ? 'Cargando alojamientos…' : properties.length ? 'No hay alojamientos para esta búsqueda' : 'Aún no hay alojamientos publicados'}
             </h3>
             <p className="text-gray-600">
-              Intenta ajustar tus filtros de búsqueda
+              {!isLoading && (properties.length ? 'Prueba otra ciudad o ajusta los filtros.' : 'Mientras tanto, explora los destinos de Chile.')}
             </p>
           </div>
         )}
