@@ -10,7 +10,7 @@ import { navigateTo } from '@/navigation';
 const statusLabels = { pending: 'Pendiente', confirmed: 'Confirmada', cancelled: 'Cancelada', completed: 'Completada' };
 
 export default function OwnerReservations() {
-  const { bookings, managedProperties, fetchBookings } = useData();
+  const { bookings, managedProperties, managedPropertiesStatus, reloadManagedProperties, fetchBookings } = useData();
   const [showForm, setShowForm] = useState(false);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
@@ -35,12 +35,25 @@ export default function OwnerReservations() {
         <h1 className="text-2xl font-bold">Reservas</h1>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => void fetchBookings()}>Actualizar</Button>
-        {managedProperties.length ? (
-          <Button onClick={() => setShowForm(value => !value)}>{showForm ? 'Cerrar formulario' : 'Agregar reserva'}</Button>
-        ) : <Button onClick={() => navigateTo('/dashboard/my-properties/new')}>Agregar alojamiento</Button>}
+          {managedPropertiesStatus === 'ready' && managedProperties.length > 0 && (
+            <Button onClick={() => setShowForm(value => !value)}>{showForm ? 'Cerrar formulario' : 'Agregar reserva'}</Button>
+          )}
         </div>
       </header>
-      {showForm && (
+      {managedPropertiesStatus === 'loading' && <p role="status">Cargando tus alojamientos…</p>}
+      {managedPropertiesStatus === 'error' && (
+        <div className="space-y-2" role="alert">
+          <p>No pudimos cargar tus alojamientos.</p>
+          <Button variant="outline" onClick={reloadManagedProperties}>Reintentar</Button>
+        </div>
+      )}
+      {managedPropertiesStatus === 'ready' && managedProperties.length === 0 && (
+        <div className="space-y-2">
+          <p>Para agregar una reserva, necesitas un alojamiento asignado a tu cuenta. Si ya existe, pide al administrador que te asigne como dueño desde Propiedades.</p>
+          <Button onClick={() => navigateTo('/dashboard/my-properties/new')}>Agregar alojamiento nuevo</Button>
+        </div>
+      )}
+      {showForm && managedPropertiesStatus === 'ready' && managedProperties.length > 0 && (
         <section className="max-w-xl space-y-4 rounded-xl border bg-white p-5">
           <h2 className="text-lg font-semibold">Registrar una reserva</h2>
           <ReservationForm properties={managedProperties} manual onSaved={() => setShowForm(false)} />

@@ -6,6 +6,8 @@ import type { Property, Booking, BookingInput, Supply, DashboardStats, OwnerStat
 interface DataContextType {
   properties: Property[];
   managedProperties: Property[];
+  managedPropertiesStatus: 'loading' | 'ready' | 'error';
+  reloadManagedProperties: () => void;
   bookings: Booking[];
   supplies: Supply[];
   stats: DashboardStats;
@@ -54,6 +56,31 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const mustChangePassword = user?.mustChangePassword;
   const [managedProperties, setManagedProperties] = useState<Property[]>([]);
 
+  const [managedPropertiesStatus, setManagedPropertiesStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [managedPropertiesRequest, setManagedPropertiesRequest] = useState(0);
+
+  const reloadManagedProperties = () => {
+    setManagedPropertiesStatus('loading');
+    setManagedPropertiesRequest(request => request + 1);
+  };
+
+  useEffect(() => {
+    let active = true;
+    if (userId && !mustChangePassword && (role === 'owner' || role === 'cleaner' || role === 'admin')) {
+      setManagedPropertiesStatus('loading');
+      authAPI.managedProperties().then(data => {
+        if (!active) return;
+        setManagedProperties(data);
+        setManagedPropertiesStatus('ready');
+      }).catch(error => {
+        if (!active) return;
+        console.error(error);
+        setManagedPropertiesStatus('error');
+      });
+    }
+    return () => { active = false; };
+  }, [userId, role, mustChangePassword, managedPropertiesRequest]);
+
   useEffect(() => {
     fetchProperties();
   }, []);
@@ -66,9 +93,6 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     setStats(defaultStats);
     if (userId && !mustChangePassword) {
       bookingsAPI.getAll().then(data => { if (active) setBookings(data); }).catch(console.error);
-      if (role === 'owner' || role === 'cleaner' || role === 'admin') {
-        authAPI.managedProperties().then(data => { if (active) setManagedProperties(data); }).catch(console.error);
-      }
       if (role === 'admin' || role === 'owner' || role === 'cleaner') {
         suppliesAPI.getAll().then(data => { if (active) setSupplies(data); }).catch(console.error);
       }
@@ -237,6 +261,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     <DataContext.Provider value={{
       properties,
       managedProperties,
+      managedPropertiesStatus,
+      reloadManagedProperties,
       bookings,
       supplies,
       stats,
