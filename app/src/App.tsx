@@ -1,3 +1,4 @@
+import OwnerReservations from '@/pages/owner/OwnerReservations';
 import Accounts from '@/pages/admin/Accounts';
 import AccountSettings from '@/pages/AccountSettings';
 import OwnerTeam from '@/pages/owner/OwnerTeam';
@@ -128,7 +129,7 @@ function AppContent() {
         case 'properties-edit':
           return isAdmin || isOwner ? <PropertyForm key={window.location.pathname} /> : <AccountSettings />;
         case 'bookings':
-          return isAdmin ? <BookingsManagement /> : <AccountSettings />;
+          return isAdmin ? <BookingsManagement /> : isOwner ? <OwnerReservations /> : <AccountSettings />;
         case 'booking-com':
           return isAdmin ? <BookingComIntegration /> : <AccountSettings />;
         case 'cleaning':

@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Star, Users, Bed, Bath, Wifi, Car, Wind, ChefHat, PawPrint, Baby, Droplets, Waves, Flame, Heart, ChevronLeft, ChevronRight, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import ReservationForm from '@/components/ReservationForm';
+import { useAuth } from '@/contexts/AuthContext';
+import { navigateTo } from '@/navigation';
 import { useData } from '@/contexts/DataContext';
 import type { Property } from '@/types/user';
 
@@ -41,7 +45,7 @@ const amenityLabels: Record<string, string> = {
   'fireplace': 'Chimenea',
 };
 
-function PropertyCard({ property, index, isVisible }: { property: Property; index: number; isVisible: boolean }) {
+function PropertyCard({ property, index, isVisible, onReserve }: { property: Property; index: number; isVisible: boolean; onReserve: () => void }) {
   const [currentImage, setCurrentImage] = useState(0);
   const [isLiked, setIsLiked] = useState(false);
 
@@ -177,6 +181,7 @@ function PropertyCard({ property, index, isVisible }: { property: Property; inde
             <span className="text-2xl font-bold text-teal-600">${property.pricePerNight}</span>
             <span className="text-gray-500 text-sm">/noche</span>
           </div>
+          <Button type="button" size="sm" onClick={onReserve}>Reservar</Button>
 
         </div>
       </div>
@@ -186,6 +191,8 @@ function PropertyCard({ property, index, isVisible }: { property: Property; inde
 
 export default function Properties({ filters }: PropertiesProps) {
   const { properties, isLoading } = useData();
+  const { user } = useAuth();
+  const [selectedProperty, setSelectedProperty] = useState<Property | null>(null);
   const [isVisible, setIsVisible] = useState(false);
   const [visibleCount, setVisibleCount] = useState(6);
   const sectionRef = useRef<HTMLDivElement>(null);
@@ -272,6 +279,7 @@ export default function Properties({ filters }: PropertiesProps) {
                 property={property}
                 index={index}
                 isVisible={isVisible}
+                onReserve={() => setSelectedProperty(property)}
               />
             ))}
           </div>
@@ -288,6 +296,25 @@ export default function Properties({ filters }: PropertiesProps) {
             </p>
           </div>
         )}
+
+        <Dialog open={selectedProperty !== null} onOpenChange={open => { if (!open) setSelectedProperty(null); }}>
+          {selectedProperty && (
+            <DialogContent className="max-h-[90vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>{selectedProperty.title}</DialogTitle>
+                <DialogDescription>Solicita una reserva para este alojamiento.</DialogDescription>
+              </DialogHeader>
+              {user?.role === 'client' ? (
+                <ReservationForm key={selectedProperty.id} properties={[selectedProperty]} initialCheckIn={filters?.checkIn}
+                  initialCheckOut={filters?.checkOut} initialGuests={filters?.guests} />
+              ) : user ? (
+                <p>Solo las cuentas de cliente pueden reservar desde el catálogo.</p>
+              ) : (
+                <Button onClick={() => navigateTo('/login')}>Iniciar sesión como cliente</Button>
+              )}
+            </DialogContent>
+          )}
+        </Dialog>
 
         {/* Load More Button */}
         {hasMore && (

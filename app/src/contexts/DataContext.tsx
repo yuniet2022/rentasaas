@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { authAPI, propertiesAPI, suppliesAPI, bookingsAPI, statsAPI } from '@/services/api';
-import type { Property, Booking, Supply, DashboardStats, OwnerStats } from '@/types/user';
+import type { Property, Booking, BookingInput, Supply, DashboardStats, OwnerStats } from '@/types/user';
 
 interface DataContextType {
   properties: Property[];
@@ -23,7 +23,7 @@ interface DataContextType {
   deleteSupply: (id: string) => Promise<void>;
   // Bookings
   fetchBookings: () => Promise<void>;
-  addBooking: (booking: Omit<Booking, 'id' | 'createdAt'>) => Promise<void>;
+  addBooking: (booking: BookingInput) => Promise<void>;
   // Stats
   fetchStats: () => Promise<void>;
   fetchOwnerStats: (ownerId?: string) => Promise<OwnerStats>;
@@ -196,7 +196,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const addBooking = async (booking: Omit<Booking, 'id' | 'createdAt'>) => {
+  const addBooking = async (booking: BookingInput) => {
     try {
       const newBooking = await bookingsAPI.create(booking);
       setBookings(prev => [...prev, newBooking]);

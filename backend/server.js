@@ -805,6 +805,15 @@ app.get('/api/properties/:id', async (req, res) => {
   }
 });
 
+function validPropertyImages(images) {
+  if (images == null) return true;
+  if (!Array.isArray(images) || images.some(image => typeof image !== 'string' || !image.trim())) return false;
+  const uploads = images.filter(image => image.startsWith('data:'));
+  return uploads.length <= 8 && uploads.every(image =>
+    image.length <= 95000 && /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(image)
+  );
+}
+
 // Create property (Admin or owner)
 app.post('/api/properties', authenticateToken, requireRole(['admin', 'owner']), async (req, res) => {
   try {
@@ -813,6 +822,10 @@ app.post('/api/properties', authenticateToken, requireRole(['admin', 'owner']), 
       guests, bedrooms, bathrooms, pricePerNight,
       images, amenities, featured, ownerId, isActive
     } = req.body;
+
+    if (!validPropertyImages(images)) {
+      return res.status(400).json({ error: 'Una de las fotos no es válida o supera el tamaño permitido' });
+    }
 
     const isOwner = req.user.role === 'owner';
     const active = isOwner ? isActive === true : isActive !== false;
@@ -861,6 +874,10 @@ app.put('/api/properties/:id', authenticateToken, requireRole(['admin', 'owner']
       guests, bedrooms, bathrooms, pricePerNight,
       images, amenities, featured, isActive, ownerId
     } = req.body;
+
+    if (!validPropertyImages(images)) {
+      return res.status(400).json({ error: 'Una de las fotos no es válida o supera el tamaño permitido' });
+    }
 
     const isOwner = req.user.role === 'owner';
     if (isOwner && typeof isActive !== 'boolean') {
@@ -1031,84 +1048,117 @@ app.get('/api/guest-booking', async (req, res, next) => {
   }
 });
 
-// Create booking
-app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client']), async (req, res) => {
+// Create a public reservation request or record a reservation for an operator's property.
+app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client', 'owner']), async (req, res, next) => {
+  const { checkIn, checkOut, guestName, guestEmail, guestPhone, specialRequests, whatsappOptIn } = req.body;
+  const propertyId = Number(req.body.propertyId);
+  const guests = Number(req.body.guests);
+  const manual = req.user.role === 'owner' || (req.user.role === 'admin' && req.body.manual === true);
+  const source = manual ? req.body.source || 'direct' : 'direct';
+  const externalId = typeof req.body.externalId === 'string' ? req.body.externalId.trim() : '';
+  const validDate = (value) => {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  };
+
+  if (!Number.isInteger(propertyId) || propertyId < 1 || propertyId > 2147483647 ||
+      !Number.isInteger(guests) || guests < 1 || guests > 2147483647 || !validDate(checkIn) ||
+      !validDate(checkOut) || checkOut <= checkIn || typeof guestName !== 'string' ||
+      !guestName.trim() || guestName.length > 255 ||
+      (guestEmail != null && (typeof guestEmail !== 'string' || guestEmail.length > 255)) ||
+      (guestPhone != null && (typeof guestPhone !== 'string' || guestPhone.length > 20)) ||
+      (specialRequests != null && typeof specialRequests !== 'string') ||
+      !['direct', 'booking'].includes(source) || (source === 'booking' && (!externalId || externalId.length > 100))) {
+    return res.status(400).json({ error: 'Revisa los datos, las fechas y el número de reserva' });
+  }
+
+  const whatsappRecipient = !manual && whatsappOptIn === true ? bookingWhatsApp.recipient(guestPhone) : null;
+  if (!manual && whatsappOptIn === true && !whatsappRecipient) {
+    return res.status(400).json({ error: 'Ingresa un teléfono con + y código de país para recibir WhatsApp' });
+  }
+
+  let connection;
   try {
-    const {
-      propertyId, checkIn, checkOut, guests, totalPrice,
-      guestName, guestEmail, guestPhone, specialRequests, source = 'direct', whatsappOptIn
-    } = req.body;
-
-    const whatsappRecipient = whatsappOptIn === true ? bookingWhatsApp.recipient(guestPhone) : null;
-    if (whatsappOptIn === true && !whatsappRecipient) {
-      return res.status(400).json({ error: 'Ingresa un teléfono con + y código de país para recibir WhatsApp' });
-    }
-
-    // Validate dates
-    const checkInDate = new Date(checkIn);
-    const checkOutDate = new Date(checkOut);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    if (checkInDate < today) {
-      return res.status(400).json({ error: 'Check-in date cannot be in the past' });
-    }
-
-    if (checkOutDate <= checkInDate) {
-      return res.status(400).json({ error: 'Check-out must be after check-in' });
-    }
-
-    // Check if property is available for these dates
-    const availabilityCheck = await query(
-      `SELECT * FROM bookings 
-       WHERE property_id = $1 
-       AND status IN ('confirmed', 'pending')
-       AND (
-         (check_in <= $2 AND check_out > $2) OR
-         (check_in < $3 AND check_out >= $3) OR
-         (check_in >= $2 AND check_out <= $3)
-       )`,
-      [propertyId, checkIn, checkOut]
+    connection = await pool.connect();
+    await connection.query('BEGIN');
+    const { rows: [property] } = await connection.query(
+      `SELECT title,location,guests,price_per_night,(CURRENT_DATE)::text AS today
+       FROM properties WHERE id=$1 AND archived_at IS NULL
+         AND ($2::boolean OR is_active) AND ($3 <> 'owner' OR owner_id=$4) FOR UPDATE`,
+      [propertyId, manual, req.user.role, req.user.id]
     );
-
-    if (availabilityCheck.rows.length > 0) {
-      return res.status(409).json({ error: 'Property is not available for the selected dates' });
+    let failure;
+    const nights = (Date.parse(checkOut) - Date.parse(checkIn)) / 86400000;
+    const totalPrice = manual ? Number(req.body.totalPrice) : Number(property?.price_per_night) * nights;
+    if (!property) {
+      failure = [404, 'Alojamiento no disponible'];
+    } else if ((!manual && checkIn < property.today) || guests > property.guests ||
+        !Number.isFinite(totalPrice) || totalPrice < 0 || totalPrice > 99999999.99 ||
+        (manual && (req.body.totalPrice == null || req.body.totalPrice === ''))) {
+      failure = [400, 'Revisa las fechas, la capacidad y el importe de la reserva'];
+    } else {
+      const { rows: [existing] } = await connection.query(
+        `SELECT
+          EXISTS (SELECT 1 FROM bookings WHERE property_id=$1 AND source='booking' AND external_id=$4) AS duplicate,
+          EXISTS (SELECT 1 FROM bookings WHERE property_id=$1 AND status IN ('confirmed','pending')
+            AND check_in < $3 AND check_out > $2) AS overlapping`,
+        [propertyId, checkIn, checkOut, source === 'booking' ? externalId : null]
+      );
+      if (existing.duplicate) failure = [409, 'Este número de Booking.com ya está registrado para el alojamiento'];
+      else if (existing.overlapping) failure = [409, 'El alojamiento ya tiene una reserva para esas fechas'];
     }
-
-    const insertBooking = `INSERT INTO bookings
-      (property_id, client_id, check_in, check_out, guests, total_price, guest_name, guest_email, guest_phone, special_requests, source, status)
-      SELECT id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending'
-      FROM properties WHERE id=$1 AND is_active AND archived_at IS NULL FOR SHARE
-      RETURNING *`;
-    const params = [propertyId, req.user.id, checkIn, checkOut, guests, totalPrice, guestName, guestEmail, guestPhone, specialRequests, source];
-    const result = whatsappRecipient && bookingWhatsApp.configured()
-      ? await query(`WITH booking AS (${insertBooking}), message AS (
-          INSERT INTO booking_whatsapp_messages (booking_id, recipient)
-          SELECT id, $12 FROM booking
-        ) SELECT * FROM booking`, [...params, whatsappRecipient])
-      : await query(insertBooking, params);
-
-    const b = result.rows[0];
-    if (!b) return res.status(404).json({ error: 'Alojamiento no disponible' });
+    if (failure) {
+      await connection.query('ROLLBACK');
+      return res.status(failure[0]).json({ error: failure[1] });
+    }
+    const { rows: [booking] } = await connection.query(
+      `INSERT INTO bookings (property_id,client_id,check_in,check_out,guests,total_price,
+        guest_name,guest_email,guest_phone,special_requests,source,status,external_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+      [propertyId, manual ? null : req.user.id, checkIn, checkOut, guests, totalPrice, guestName.trim(),
+        guestEmail?.trim(), guestPhone?.trim(), specialRequests, source, manual ? 'confirmed' : 'pending',
+        source === 'booking' ? externalId : null]
+    );
+    if (whatsappRecipient && bookingWhatsApp.configured()) {
+      await connection.query('INSERT INTO booking_whatsapp_messages (booking_id, recipient) VALUES ($1,$2)',
+        [booking.id, whatsappRecipient]);
+    }
+    await connection.query('COMMIT');
     res.status(201).json({
-      id: b.id,
-      propertyId: b.property_id,
-      clientId: b.client_id,
-      checkIn: b.check_in,
-      checkOut: b.check_out,
-      guests: b.guests,
-      totalPrice: b.total_price,
-      status: b.status,
-      source: b.source,
-      guestName: b.guest_name,
-      guestEmail: b.guest_email,
-      guestPhone: b.guest_phone,
-      specialRequests: b.special_requests,
-      createdAt: b.created_at
+      id: booking.id, propertyId, propertyTitle: property.title, propertyLocation: property.location,
+      clientId: booking.client_id, checkIn, checkOut, guests, totalPrice: booking.total_price,
+      status: booking.status, paymentStatus: 'unpaid', source, externalId: booking.external_id,
+      guestName: booking.guest_name, guestEmail: booking.guest_email, guestPhone: booking.guest_phone,
+      specialRequests: booking.special_requests, createdAt: booking.created_at,
     });
   } catch (error) {
-    console.error('Create booking error:', error);
-    res.status(500).json({ error: 'Server error' });
+    if (connection) await connection.query('ROLLBACK').catch(() => {});
+    next(error);
+  } finally {
+    connection?.release();
+  }
+});
+
+app.put('/api/bookings/:id/status', authenticateToken, requireRole(['admin', 'owner']), async (req, res, next) => {
+  const id = Number(req.params.id);
+  const { status } = req.body;
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647 || !['confirmed', 'cancelled'].includes(status)) {
+    return res.status(400).json({ error: 'Estado de reserva inválido' });
+  }
+  try {
+    const result = await query(
+      `UPDATE bookings b SET status=$2,updated_at=now()
+       FROM properties p WHERE b.id=$1 AND p.id=b.property_id
+         AND ($3='admin' OR p.owner_id=$4) AND b.status='pending'
+         AND NOT EXISTS (SELECT 1 FROM payments WHERE booking_id=b.id AND status IN ('pending','completed'))
+       RETURNING b.id`,
+      [id, status, req.user.role, req.user.id]
+    );
+    if (!result.rowCount) return res.status(409).json({ error: 'La solicitud no está disponible para este cambio' });
+    res.json({ status });
+  } catch (error) {
+    next(error);
   }
 });
 

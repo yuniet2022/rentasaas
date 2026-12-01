@@ -40,6 +40,22 @@ export const paymentStatusLabels: Record<string, string> = {
   cancelled: 'Cancelado',
 };
 
+export interface BookingInput {
+  propertyId: number | string;
+  checkIn: string;
+  checkOut: string;
+  guests: number;
+  totalPrice?: number;
+  guestName: string;
+  guestEmail?: string;
+  guestPhone?: string;
+  whatsappOptIn?: boolean;
+  specialRequests?: string;
+  source?: 'direct' | 'booking';
+  externalId?: string;
+  manual?: boolean;
+}
+
 export interface Booking {
   id: string;
   propertyId: string | number;

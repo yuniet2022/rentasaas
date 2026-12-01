@@ -49,6 +49,7 @@ const clientNavItems = [
 const ownerNavItems = [
   { icon: LayoutDashboard, label: 'Mi Dashboard', href: '/dashboard' },
   { icon: Home, label: 'Mis Propiedades', href: '/dashboard/my-properties' },
+  { icon: Calendar, label: 'Reservas', href: '/dashboard/bookings' },
   { icon: DollarSign, label: 'Ingresos', href: '/dashboard/income' },
   { icon: Package, label: 'Gastos', href: '/dashboard/expenses' },
   { icon: Users, label: 'Equipo de limpieza', href: '/dashboard/team' },

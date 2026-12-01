@@ -1,3 +1,4 @@
+import type { BookingInput } from '@/types/user';
 // API Service for Lifty Life Backend
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
@@ -245,18 +246,10 @@ export const suppliesAPI = {
 export const bookingsAPI = {
   getAll: () => fetchAPI('/bookings'),
   
-  create: (data: {
-    propertyId: number | string;
-    checkIn: string;
-    checkOut: string;
-    guests: number;
-    totalPrice: number;
-    guestName: string;
-    guestEmail: string;
-    guestPhone?: string;
-    whatsappOptIn?: boolean;
-    specialRequests?: string;
-  }) =>
+  setStatus: (id: string, status: 'confirmed' | 'cancelled') =>
+    fetchAPI(`/bookings/${id}/status`, { method: 'PUT', body: JSON.stringify({ status }) }),
+
+  create: (data: BookingInput) =>
     fetchAPI('/bookings', {
       method: 'POST',
       body: JSON.stringify(data),

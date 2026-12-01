@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Plus, X, Upload } from 'lucide-react';
+import { ArrowLeft, X, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -37,6 +37,33 @@ const categories = [
   'Restaurante',
 ];
 
+const maxPhotos = 8;
+
+async function resizePhoto(file: File) {
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 15 * 1024 * 1024) {
+    throw new Error('Selecciona fotos JPG, PNG o WebP de hasta 15 MB');
+  }
+  const image = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('No se pudo preparar la foto');
+    for (const width of [1440, 1080, 800, 600, 420, 300]) {
+      const scale = Math.min(1, width / Math.max(image.width, image.height));
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const photo = canvas.toDataURL('image/jpeg', 0.76);
+      if (photo.length <= 95000) return photo;
+    }
+    throw new Error('No se pudo reducir esta foto');
+  } finally {
+    image.close();
+  }
+}
+
 export default function PropertyForm() {
   const path = window.location.pathname;
   const id = path.includes('/edit') ? path.split('/')[3] : null;
@@ -71,7 +98,8 @@ export default function PropertyForm() {
     usersAPI.getAll().then((users: User[]) => setOwners(users.filter(user => user.role === 'owner')))
       .catch(() => toast.error('No se pudieron cargar los dueños'));
   }, [isOwner]);
-  const [newImageUrl, setNewImageUrl] = useState('');
+  const [imageUrls, setImageUrls] = useState('');
+  const [readingPhotos, setReadingPhotos] = useState(false);
 
   useEffect(() => {
     if (isEditing && id) {
@@ -97,23 +125,24 @@ export default function PropertyForm() {
     }
   }, [id, isEditing, properties]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if ((!isOwner || formData.isActive) && formData.images.length === 0) {
-      toast.error('Agrega al menos una imagen');
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saving || readingPhotos) return;
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const isActive = submitter?.value === 'publish';
+    if (isActive && formData.images.length === 0) {
+      toast.error('Agrega al menos una imagen para publicar');
       return;
     }
 
     setSaving(true);
     try {
       if (isEditing && id) {
-        await updateProperty(id, { ...formData, rating: 4.5 });
-        toast.success('Propiedad actualizada');
+        await updateProperty(id, { ...formData, isActive, rating: 4.5 });
       } else {
-        await addProperty({ ...formData, rating: 4.5, assignedCleaners: [], bookingIds: [] });
-        toast.success('Propiedad creada');
+        await addProperty({ ...formData, isActive, rating: 4.5, assignedCleaners: [], bookingIds: [] });
       }
+      toast.success(isActive ? 'Propiedad publicada' : 'Borrador guardado');
       navigateTo(backPath);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo guardar el activo');
@@ -122,12 +151,42 @@ export default function PropertyForm() {
     }
   };
 
-  const addImage = () => {
-    if (newImageUrl.trim()) {
-      setFormData({ ...formData, images: [...formData.images, newImageUrl.trim()] });
-      setNewImageUrl('');
+  async function addFiles(files: FileList | null) {
+    if (!files?.length) return;
+    if (formData.images.length + files.length > maxPhotos) {
+      toast.error(`Puedes agregar hasta ${maxPhotos} fotos`);
+      return;
     }
-  };
+    setReadingPhotos(true);
+    try {
+      const photos: string[] = [];
+      for (const file of files) photos.push(await resizePhoto(file));
+      setFormData(previous => ({ ...previous, images: [...previous.images, ...photos] }));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudieron leer las fotos');
+    } finally {
+      setReadingPhotos(false);
+    }
+  }
+
+  function importUrls() {
+    const urls = [...new Set(imageUrls.split(/\r?\n/).map(url => url.trim()).filter(Boolean))]
+      .filter(url => !formData.images.includes(url));
+    if (!urls.length) return;
+    if (formData.images.length + urls.length > maxPhotos) {
+      toast.error(`Puedes agregar hasta ${maxPhotos} fotos`);
+      return;
+    }
+    if (urls.some(url => {
+      try { return url.length > 2000 || !['http:', 'https:'].includes(new URL(url).protocol); }
+      catch { return true; }
+    })) {
+      toast.error('Pega un enlace HTTP o HTTPS válido por línea');
+      return;
+    }
+    setFormData(previous => ({ ...previous, images: [...previous.images, ...urls] }));
+    setImageUrls('');
+  }
 
   const removeImage = (index: number) => {
     setFormData({
@@ -257,16 +316,19 @@ export default function PropertyForm() {
                 <CardTitle>Imágenes</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                <div className="flex gap-2">
-                  <Input
-                    value={newImageUrl}
-                    onChange={(e) => setNewImageUrl(e.target.value)}
-                    placeholder="URL de la imagen"
-                  />
-                  <Button type="button" onClick={addImage} variant="outline">
-                    <Plus className="w-4 h-4" />
-                  </Button>
-                </div>
+                <label htmlFor="property-photos" className="block text-sm font-medium">Subir fotos desde tu equipo</label>
+                <Input id="property-photos" type="file" accept="image/jpeg,image/png,image/webp" multiple
+                  disabled={saving || readingPhotos || formData.images.length >= maxPhotos}
+                  onChange={event => { void addFiles(event.target.files); event.target.value = ''; }} />
+                <p className="text-sm text-gray-600">{readingPhotos ? 'Preparando fotos…' : `${formData.images.length}/${maxPhotos} fotos · JPG, PNG o WebP`}</p>
+
+                <details className="text-sm">
+                  <summary className="cursor-pointer font-medium">Importar desde enlaces</summary>
+                  <label htmlFor="property-photo-urls" className="mt-2 block text-gray-600">Pega un enlace de imagen por línea</label>
+                  <Textarea id="property-photo-urls" value={imageUrls} onChange={e => setImageUrls(e.target.value)} />
+                  <Button type="button" onClick={importUrls} variant="outline" className="mt-2"
+                    disabled={saving || readingPhotos}>Importar enlaces</Button>
+                </details>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
                   {formData.images.map((image, index) => (
@@ -377,7 +439,7 @@ export default function PropertyForm() {
               </CardContent>
             </Card>
 
-            <Card>
+            {!isOwner && <Card>
               <CardHeader>
                 <CardTitle>Configuración</CardTitle>
               </CardHeader>
@@ -393,18 +455,9 @@ export default function PropertyForm() {
                   />
                 </div>}
 
-                <div className="flex items-center justify-between">
-                  <div>
-                    <Label className="font-medium">Propiedad activa</Label>
-                    <p className="text-sm text-gray-500">Disponible para reservas</p>
-                  </div>
-                  <Switch
-                    checked={formData.isActive}
-                    onCheckedChange={(checked) => setFormData({ ...formData, isActive: checked })}
-                  />
-                </div>
+
               </CardContent>
-            </Card>
+            </Card>}
 
             <div className="flex gap-3">
               <Button
@@ -415,8 +468,11 @@ export default function PropertyForm() {
               >
                 Cancelar
               </Button>
-              <Button type="submit" disabled={saving} className="flex-1 bg-teal-600 hover:bg-teal-700">
-                {saving ? 'Guardando…' : isEditing ? 'Guardar cambios' : formData.isActive ? 'Crear propiedad' : 'Guardar borrador'}
+              <Button type="submit" value="draft" variant="outline" disabled={saving || readingPhotos}>
+                Guardar borrador
+              </Button>
+              <Button type="submit" value="publish" disabled={saving || readingPhotos} className="flex-1 bg-teal-600 hover:bg-teal-700">
+                {saving ? 'Guardando…' : formData.isActive && isEditing ? 'Guardar y mantener publicado' : 'Publicar'}
               </Button>
             </div>
           </div>
