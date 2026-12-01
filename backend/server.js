@@ -503,7 +503,7 @@ app.get('/api/team/cleaners', authenticateToken, requireRole(['owner']), async (
     const { rows } = await query(
       `SELECT u.id,u.first_name AS "firstName",u.last_name AS "lastName",u.email,
               ARRAY(SELECT a.property_id FROM cleaner_assignments a JOIN properties p ON p.id=a.property_id
-                    WHERE a.cleaner_id=u.id AND p.owner_id=$1 ORDER BY a.property_id) AS "propertyIds"
+                    WHERE a.cleaner_id=u.id AND p.owner_id=$1 AND p.archived_at IS NULL ORDER BY a.property_id) AS "propertyIds"
        FROM users u WHERE u.managing_owner_id=$1 AND u.role='cleaner' ORDER BY u.first_name,u.id`,
       [req.user.id]
     );
@@ -531,7 +531,7 @@ app.post('/api/team/cleaners', authenticateToken, requireRole(['owner']), async 
     const temporaryPassword = randomBytes(18).toString('base64url');
     const hash = await bcrypt.hash(temporaryPassword, 12);
     const result = await query(
-      `WITH owned AS (SELECT id FROM properties WHERE owner_id=$1 AND id=ANY($5::int[])),
+      `WITH owned AS (SELECT id FROM properties WHERE owner_id=$1 AND archived_at IS NULL AND id=ANY($5::int[]) FOR SHARE),
        account AS (
          INSERT INTO users (first_name,last_name,email,password,role,managing_owner_id,temporary_password_expires_at)
          SELECT $2,$3,$4,$6,'cleaner',$1,now()+interval '48 hours'
@@ -564,7 +564,7 @@ app.put('/api/team/cleaners/:id/assignments', authenticateToken, requireRole(['o
     const member = await connection.query(
       "SELECT id FROM users WHERE id=$1 AND managing_owner_id=$2 AND role='cleaner' FOR UPDATE", [id, req.user.id]);
     const owned = await connection.query(
-      'SELECT id FROM properties WHERE owner_id=$1 AND id=ANY($2::int[]) FOR SHARE', [req.user.id, propertyIds]);
+      'SELECT id FROM properties WHERE owner_id=$1 AND archived_at IS NULL AND id=ANY($2::int[]) FOR SHARE', [req.user.id, propertyIds]);
     if (!member.rowCount || owned.rowCount !== propertyIds.length) {
       await connection.query('ROLLBACK');
       return res.status(403).json({ error: 'Solo puedes administrar tu equipo y tus activos' });
@@ -613,8 +613,9 @@ app.get('/api/account/properties', authenticateToken, requireRole(['admin', 'own
       `SELECT p.id,p.title,p.description,p.location,p.address,p.category,p.images,p.guests,p.bedrooms,p.bathrooms,
               p.price_per_night AS "pricePerNight",p.is_active AS "isActive",p.owner_id AS "ownerId",
               p.amenities,p.featured,p.rating,p.created_at AS "createdAt"
-       FROM properties p WHERE $1='admin' OR ($1='owner' AND p.owner_id=$2)
-       OR ($1='cleaner' AND ${assignedCleaner})
+       FROM properties p WHERE p.archived_at IS NULL AND (
+         $1='admin' OR ($1='owner' AND p.owner_id=$2) OR ($1='cleaner' AND ${assignedCleaner})
+       )
        ORDER BY p.title`, [req.user.role, req.user.id]
     );
     res.json(rows);
@@ -876,7 +877,7 @@ app.put('/api/properties/:id', authenticateToken, requireRole(['admin', 'owner']
            images = $10, amenities = $11, featured = CASE WHEN $16::boolean THEN featured ELSE $12 END,
            is_active = $13, owner_id = CASE WHEN $16::boolean THEN owner_id ELSE $14 END,
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = $15 AND (NOT $16::boolean OR owner_id = $17)
+       WHERE id = $15 AND archived_at IS NULL AND (NOT $16::boolean OR owner_id = $17)
        RETURNING *`,
       [title, description, location, address, category, guests, bedrooms, bathrooms, 
        pricePerNight, images, amenities, featured, isActive, ownerId, req.params.id, isOwner, req.user.id]
@@ -912,22 +913,22 @@ app.put('/api/properties/:id', authenticateToken, requireRole(['admin', 'owner']
   }
 });
 
-// Delete property (Admin only)
-app.delete('/api/properties/:id', authenticateToken, requireRole(['admin']), async (req, res) => {
+// Remove a listing while preserving records that reference it.
+app.delete('/api/properties/:id', authenticateToken, requireRole(['admin', 'owner']), async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647) {
+    return res.status(400).json({ error: 'Propiedad inválida' });
+  }
   try {
     const result = await query(
-      'DELETE FROM properties WHERE id = $1 RETURNING *',
-      [req.params.id]
+      `UPDATE properties SET archived_at=now(),is_active=false,updated_at=now()
+       WHERE id=$1 AND archived_at IS NULL AND ($2='admin' OR owner_id=$3) RETURNING id`,
+      [id, req.user.role, req.user.id]
     );
-
-    if (result.rows.length === 0) {
-      return res.status(404).json({ error: 'Property not found' });
-    }
-
-    res.json({ message: 'Property deleted successfully' });
+    if (!result.rowCount) return res.status(404).json({ error: 'Propiedad no disponible' });
+    res.json({ message: 'Propiedad eliminada' });
   } catch (error) {
-    console.error('Delete property error:', error);
-    res.status(500).json({ error: 'Server error' });
+    next(error);
   }
 });
 
@@ -1077,7 +1078,7 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client']), a
     const insertBooking = `INSERT INTO bookings
       (property_id, client_id, check_in, check_out, guests, total_price, guest_name, guest_email, guest_phone, special_requests, source, status)
       SELECT id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending'
-      FROM properties WHERE id=$1 AND is_active
+      FROM properties WHERE id=$1 AND is_active AND archived_at IS NULL FOR SHARE
       RETURNING *`;
     const params = [propertyId, req.user.id, checkIn, checkOut, guests, totalPrice, guestName, guestEmail, guestPhone, specialRequests, source];
     const result = whatsappRecipient && bookingWhatsApp.configured()
@@ -1678,7 +1679,9 @@ app.get('/api/ready', async (_req, res) => {
          AND to_regclass('booking_whatsapp_messages') IS NOT NULL
        AND (SELECT count(*)=3 FROM information_schema.columns
             WHERE table_schema = current_schema() AND table_name='users'
-              AND column_name IN ('session_version','owner_approval_pending','deleted_at')) AS ready
+              AND column_name IN ('session_version','owner_approval_pending','deleted_at'))
+         AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema()
+           AND table_name='properties' AND column_name='archived_at') AS ready
     `);
     res.status(schema.ready ? 200 : 503).json({ status: schema.ready ? 'ready' : 'unavailable' });
   } catch {

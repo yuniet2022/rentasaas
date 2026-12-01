@@ -42,10 +42,13 @@ export default function PropertiesManagement() {
     return matchesSearch;
   });
 
-  const handleDelete = (id: string) => {
-    if (confirm('¿Estás seguro de eliminar esta propiedad?')) {
-      deleteProperty(id);
+  const handleDelete = async (id: string) => {
+    if (!confirm('¿Eliminar esta propiedad? Se conservarán sus reservas.')) return;
+    try {
+      await deleteProperty(id);
       toast.success('Propiedad eliminada');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo eliminar la propiedad');
     }
   };
 

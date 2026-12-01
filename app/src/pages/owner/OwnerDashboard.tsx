@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useData } from '@/contexts/DataContext';
+import { toast } from 'sonner';
 import { navigateTo } from '@/navigation';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -39,8 +40,23 @@ const categories = [
 
 export default function OwnerDashboard() {
   const { user, hasRole } = useAuth();
-  const { managedProperties: properties, bookings, supplies } = useData();
+  const { managedProperties: properties, bookings, supplies, deleteProperty } = useData();
   
+  const [removingId, setRemovingId] = useState<string | null>(null);
+
+  async function removeProperty(id: string, title: string) {
+    if (!window.confirm(`¿Eliminar «${title}»? Desaparecerá del catálogo y de Mis propiedades. Se conservarán sus reservas.`)) return;
+    setRemovingId(id);
+    try {
+      await deleteProperty(id);
+      toast.success('Propiedad eliminada');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo eliminar la propiedad');
+    } finally {
+      setRemovingId(null);
+    }
+  }
+
   const [ownerStats, setOwnerStats] = useState({
     totalProperties: 0,
     totalBookedDays: 0,
@@ -312,8 +328,14 @@ export default function OwnerDashboard() {
                     <div className="text-right">
                       <p className="text-lg font-bold text-teal-600">${(totalRevenue - totalSuppliesCost).toLocaleString('es-CA')}</p>
                       <p className="text-xs text-gray-500">Ganancia neta</p>
-                      <Button variant="outline" size="sm" className="mt-2"
-                        onClick={() => navigateTo(`/dashboard/my-properties/${property.id}/edit`)}>Editar</Button>
+                      <div className="mt-2 flex flex-wrap justify-end gap-2">
+                        <Button variant="outline" size="sm"
+                          onClick={() => navigateTo(`/dashboard/my-properties/${property.id}/edit`)}>Editar</Button>
+                        <Button variant="destructive" size="sm" disabled={removingId !== null}
+                          onClick={() => void removeProperty(property.id, property.title)}>
+                          {removingId === property.id ? 'Eliminando…' : 'Eliminar'}
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 );

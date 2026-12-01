@@ -17,6 +17,7 @@ async function initialize() {
   const whatsappSchema = await fs.readFile(path.join(__dirname, 'migrations/whatsapp-reservations.sql'), 'utf8');
   const accountsSchema = await fs.readFile(path.join(__dirname, 'migrations/account-profiles.sql'), 'utf8');
   const approvalSchema = await fs.readFile(path.join(__dirname, 'migrations/owner-approval.sql'), 'utf8');
+  const archiveSchema = await fs.readFile(path.join(__dirname, 'migrations/property-archive.sql'), 'utf8');
   const passwordHash = await bcrypt.hash(password, 12);
   const client = await pool.connect();
   try {
@@ -25,6 +26,7 @@ async function initialize() {
     await client.query(whatsappSchema);
     await client.query(accountsSchema);
     await client.query(approvalSchema);
+    await client.query(archiveSchema);
     await client.query(
       'INSERT INTO users (first_name, last_name, email, password, role) VALUES ($1, $2, $3, $4, $5)',
       ['Admin', 'LiftyLife', email, passwordHash, 'admin']
