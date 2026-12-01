@@ -1,35 +1,21 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { navigateTo } from '@/navigation';
-import { configAPI, bookingsAPI, paymentsAPI } from '@/services/api';
+import { configAPI, bookingsAPI } from '@/services/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import {
-  CreditCard,
-  Wallet,
   Calendar,
   Users,
   Home,
   ArrowLeft,
-  Lock,
-  CheckCircle,
   Loader2,
-  Globe,
 } from 'lucide-react';
 
 interface PaymentConfig {
-  stripe_enabled?: boolean;
-  stripe_publishable_key?: string;
-  paypal_enabled?: boolean;
-  paypal_client_id?: string;
-  paypal_mode?: string;
-  webpay_enabled?: boolean;
-  payment_currency?: string;
-  payment_tax_rate?: number;
   whatsapp_booking_enabled?: boolean;
 }
 
@@ -40,11 +26,6 @@ interface CheckoutData {
   checkIn: string;
   checkOut: string;
   guests: number;
-  nights: number;
-  pricePerNight: number;
-  subtotal: number;
-  tax: number;
-  total: number;
 }
 
 export default function Checkout() {
@@ -52,7 +33,6 @@ export default function Checkout() {
   const [config, setConfig] = useState<PaymentConfig>({});
   const [isLoading, setIsLoading] = useState(true);
   const [isProcessing, setIsProcessing] = useState(false);
-  const [selectedPayment, setSelectedPayment] = useState<'stripe' | 'paypal' | 'webpay' | null>(null);
   const [checkoutData, setCheckoutData] = useState<CheckoutData | null>(null);
   
   // Guest info
@@ -116,7 +96,6 @@ export default function Checkout() {
         checkIn: checkoutData.checkIn,
         checkOut: checkoutData.checkOut,
         guests: checkoutData.guests,
-        totalPrice: checkoutData.total,
         guestName: `${guestInfo.firstName} ${guestInfo.lastName}`,
         guestEmail: guestInfo.email,
         guestPhone: guestInfo.phone,
@@ -131,140 +110,22 @@ export default function Checkout() {
     }
   };
 
-  const handleStripePayment = async () => {
-    setIsProcessing(true);
-    
-    const booking = await handleCreateBooking();
-    if (!booking) {
-      setIsProcessing(false);
+  const handleReservation = async () => {
+    if (!guestInfo.firstName.trim() || !guestInfo.lastName.trim() || !guestInfo.email.trim()) {
+      toast.error('Completa el nombre, apellido y correo');
       return;
     }
 
+    setIsProcessing(true);
     try {
-      await paymentsAPI.createStripeIntent({
-        bookingId: booking.id,
-        amount: checkoutData!.total,
-        currency: config.payment_currency?.toLowerCase() || 'cad',
-      });
-
-      // Store booking ID for after payment
-      sessionStorage.setItem('pendingBookingId', String(booking.id));
-      
-      // Redirect to Stripe Checkout
-      // Note: In a real implementation, you'd use Stripe Elements
-      // For now, we'll simulate success
-      toast.success('Redirigiendo a Stripe...');
-      
-      // Simulate payment success
-      setTimeout(() => {
-        toast.success('¡Pago completado exitosamente!');
+      const booking = await handleCreateBooking();
+      if (booking) {
+        toast.success('Solicitud de reserva enviada');
         sessionStorage.removeItem('checkoutData');
         navigateTo('/dashboard/my-bookings');
-      }, 2000);
-    } catch (error) {
-      toast.error('Error al procesar el pago con Stripe');
+      }
     } finally {
       setIsProcessing(false);
-    }
-  };
-
-  const handlePayPalPayment = async () => {
-    setIsProcessing(true);
-    
-    const booking = await handleCreateBooking();
-    if (!booking) {
-      setIsProcessing(false);
-      return;
-    }
-
-    try {
-      const { orderId } = await paymentsAPI.createPayPalOrder({
-        bookingId: booking.id,
-        amount: checkoutData!.total,
-        currency: config.payment_currency || 'CAD',
-      });
-
-      // Store for capture
-      sessionStorage.setItem('pendingPayPalOrderId', orderId);
-      sessionStorage.setItem('pendingBookingId', booking.id);
-
-      toast.success('Redirigiendo a PayPal...');
-      
-      // Simulate payment success
-      setTimeout(async () => {
-        try {
-          await paymentsAPI.capturePayPalOrder(orderId);
-          toast.success('¡Pago completado exitosamente!');
-          sessionStorage.removeItem('checkoutData');
-          navigateTo('/dashboard/my-bookings');
-        } catch (e) {
-          toast.error('Error al capturar el pago de PayPal');
-        }
-      }, 2000);
-    } catch (error) {
-      toast.error('Error al crear la orden de PayPal');
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
-  const handleWebPayPayment = async () => {
-    setIsProcessing(true);
-    
-    const booking = await handleCreateBooking();
-    if (!booking) {
-      setIsProcessing(false);
-      return;
-    }
-
-    try {
-      const returnUrl = `${window.location.origin}/checkout/webpay/return`;
-      const { token } = await paymentsAPI.createWebPayTransaction({
-        bookingId: booking.id,
-        amount: checkoutData!.total,
-        returnUrl: returnUrl,
-      });
-
-      // Store token for verification after return
-      sessionStorage.setItem('webpayToken', token);
-      sessionStorage.setItem('pendingBookingId', String(booking.id));
-
-      toast.success('Redirigiendo a WebPay...');
-      
-      // In a real implementation, redirect to WebPay:
-      // window.location.href = url;
-      
-      // Simulate payment success for demo
-      setTimeout(async () => {
-        try {
-          await paymentsAPI.confirmWebPayTransaction(token);
-          toast.success('¡Pago completado exitosamente!');
-          sessionStorage.removeItem('checkoutData');
-          sessionStorage.removeItem('webpayToken');
-          navigateTo('/dashboard/my-bookings');
-        } catch (e) {
-          toast.error('Error al confirmar el pago con WebPay');
-        }
-      }, 3000);
-    } catch (error) {
-      toast.error('Error al crear la transacción de WebPay');
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
-  const handlePayment = async () => {
-    if (!guestInfo.firstName || !guestInfo.lastName || !guestInfo.email) {
-      toast.error('Por favor completa todos los campos requeridos');
-      return;
-    }
-
-    if (selectedPayment === 'stripe') {
-      await handleStripePayment();
-    } else if (selectedPayment === 'paypal') {
-      await handlePayPalPayment();
-    } else if (selectedPayment === 'webpay') {
-      await handleWebPayPayment();
     }
   };
 
@@ -279,12 +140,6 @@ export default function Checkout() {
   if (!checkoutData) {
     return null;
   }
-
-  const availablePayments = [
-    { id: 'stripe', name: 'Tarjeta de Crédito/Débito', icon: CreditCard, enabled: config.stripe_enabled },
-    { id: 'paypal', name: 'PayPal', icon: Wallet, enabled: config.paypal_enabled },
-    { id: 'webpay', name: 'WebPay (Chile)', icon: Globe, enabled: config.webpay_enabled },
-  ].filter(p => p.enabled);
 
   return (
     <div className="min-h-screen bg-gray-50 py-8">
@@ -370,77 +225,14 @@ export default function Checkout() {
               </CardContent>
             </Card>
 
-            {/* Payment Method */}
-            {availablePayments.length > 0 ? (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2">
-                    <Lock className="w-5 h-5 text-teal-600" />
-                    Método de Pago
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-3">
-                    {availablePayments.map((payment) => (
-                      <button
-                        key={payment.id}
-                        onClick={() => setSelectedPayment(payment.id as 'stripe' | 'paypal' | 'webpay')}
-                        className={`w-full flex items-center gap-4 p-4 border-2 rounded-xl transition-all ${
-                          selectedPayment === payment.id
-                            ? 'border-teal-600 bg-teal-50'
-                            : 'border-gray-200 hover:border-gray-300'
-                        }`}
-                      >
-                        <payment.icon className="w-6 h-6" />
-                        <div className="flex-1 text-left">
-                          <p className="font-medium">{payment.name}</p>
-                        </div>
-                        {selectedPayment === payment.id && (
-                          <CheckCircle className="w-5 h-5 text-teal-600" />
-                        )}
-                      </button>
-                    ))}
-                  </div>
-
-                  {selectedPayment && (
-                    <div className="mt-6">
-                      <div className="flex items-center gap-2 p-4 bg-green-50 rounded-lg mb-4">
-                        <Lock className="w-5 h-5 text-green-600" />
-                        <p className="text-sm text-green-700">
-                          Tu pago está protegido con encriptación SSL de 256 bits
-                        </p>
-                      </div>
-
-                      <Button
-                        onClick={handlePayment}
-                        disabled={isProcessing}
-                        className="w-full bg-teal-600 hover:bg-teal-700 h-14 text-lg"
-                      >
-                        {isProcessing ? (
-                          <>
-                            <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-                            Procesando...
-                          </>
-                        ) : (
-                          <>
-                            {selectedPayment === 'webpay' ? <Globe className="w-5 h-5 mr-2" /> : <CreditCard className="w-5 h-5 mr-2" />}
-                            Pagar ${checkoutData.total.toFixed(2)} {selectedPayment === 'webpay' ? 'CLP' : config.payment_currency}
-                          </>
-                        )}
-                      </Button>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-            ) : (
-              <Card className="bg-yellow-50 border-yellow-200">
-                <CardContent className="p-6">
-                  <p className="text-yellow-800">
-                    No hay métodos de pago configurados. Por favor contacta al administrador.
-                  </p>
-                </CardContent>
-              </Card>
-            )}
+            <Card>
+              <CardContent className="space-y-3 p-6">
+                <p>El alojamiento recibirá tu solicitud. El pago en línea todavía no está habilitado.</p>
+                <Button onClick={() => void handleReservation()} disabled={isProcessing}>
+                  {isProcessing ? 'Enviando…' : 'Solicitar reserva'}
+                </Button>
+              </CardContent>
+            </Card>
           </div>
 
           {/* Right Column - Summary */}
@@ -481,32 +273,6 @@ export default function Checkout() {
                   </div>
                 </div>
 
-                {/* Pricing */}
-                <div className="border-t border-gray-100 pt-4 space-y-2">
-                  <div className="flex justify-between text-sm">
-                    <span>${checkoutData.pricePerNight} x {checkoutData.nights} noches</span>
-                    <span>${checkoutData.subtotal.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between text-sm">
-                    <span>Impuestos ({config.payment_tax_rate || 0}%)</span>
-                    <span>${checkoutData.tax.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between font-bold text-lg pt-2 border-t border-gray-100">
-                    <span>Total</span>
-                    <span>${checkoutData.total.toFixed(2)} {config.payment_currency}</span>
-                  </div>
-                </div>
-
-                {/* Security Badge */}
-                <div className="flex items-center gap-2 p-3 bg-gray-50 rounded-lg">
-                  <Badge variant="outline" className="text-green-600 border-green-600">
-                    <Lock className="w-3 h-3 mr-1" />
-                    Seguro
-                  </Badge>
-                  <span className="text-xs text-gray-500">
-                    Pago encriptado y seguro
-                  </span>
-                </div>
               </CardContent>
             </Card>
           </div>

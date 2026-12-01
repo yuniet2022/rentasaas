@@ -85,7 +85,7 @@ export default function PropertyForm() {
     bedrooms: 1,
     bathrooms: 1,
     pricePerNight: 0,
-    rateCurrency: '' as ChargeCurrency | '',
+    rateCurrency: (user?.preferredCurrency ?? '') as ChargeCurrency | '',
     images: [] as string[],
     amenities: [] as string[],
     featured: false,

@@ -34,6 +34,8 @@ import ClientDashboard from '@/pages/client/ClientDashboard';
 
 // Owner Pages
 import OwnerDashboard from '@/pages/owner/OwnerDashboard';
+import OwnerProperties from '@/pages/owner/OwnerProperties';
+import { OwnerExpenses, OwnerIncome } from '@/pages/owner/OwnerFinance';
 
 // Simple router using window.location
 function getRoute() {
@@ -143,14 +145,15 @@ function AppContent() {
         case 'settings':
           return isAdmin ? <SettingsManagement /> : <AccountSettings />;
         case 'expenses':
+          return isOwner ? <OwnerExpenses /> : <AccountSettings />;
         case 'income':
-          return isOwner ? <OwnerDashboard /> : <AccountSettings />;
+          return isOwner ? <OwnerIncome /> : <AccountSettings />;
         case 'team':
           return isOwner ? <OwnerTeam /> : <AccountSettings />;
         case 'schedule':
           return isCleaner ? <CleanerDashboard /> : <AccountSettings />;
         case 'my-properties':
-          return isOwner ? <OwnerDashboard /> : isCleaner ? <CleanerDashboard /> : <AccountSettings />;
+          return isOwner ? <OwnerProperties /> : isCleaner ? <CleanerDashboard /> : <AccountSettings />;
         case 'my-bookings':
           return isClient ? <ClientDashboard allBookings /> : <AccountSettings />;
         case 'favorites':

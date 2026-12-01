@@ -10,7 +10,6 @@ import {
   Menu,
   X,
   ChevronRight,
-  Bell,
   Mountain,
   ExternalLink,
   Package,
@@ -209,10 +208,6 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
           </div>
 
           <div className="flex items-center gap-3">
-            <button className="relative p-2 text-gray-500 hover:text-gray-700">
-              <Bell className="w-5 h-5" />
-              <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full" />
-            </button>
             <button
               onClick={() => navigateTo('/')}
               className="hidden sm:flex items-center gap-2 px-3 py-2 text-sm text-gray-600 hover:text-teal-600 bg-gray-100 hover:bg-teal-50 rounded-lg transition-colors"

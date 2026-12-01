@@ -72,7 +72,7 @@ export const teamAPI = {
 
 export const authAPI = {
   managedProperties: () => fetchAPI('/account/properties'),
-  updateProfile: (data: { firstName: string; lastName: string; phone: string; avatar?: string | null }) =>
+  updateProfile: (data: { firstName: string; lastName: string; phone: string; avatar?: string | null; preferredCurrency?: ChargeCurrency }) =>
     fetchAPI('/account/profile', { method: 'PUT', body: JSON.stringify(data) }),
   changePassword: (currentPassword: string, newPassword: string) =>
     fetchAPI('/account/password', { method: 'PUT', body: JSON.stringify({ currentPassword, newPassword }) }),

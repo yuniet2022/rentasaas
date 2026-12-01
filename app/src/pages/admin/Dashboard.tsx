@@ -1,11 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import {
   Home,
   Calendar,
-  DollarSign,
-  TrendingUp,
-  ArrowUpRight,
-  ChevronRight,
   Clock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -13,23 +9,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useAuth } from '@/contexts/AuthContext';
 import { useData } from '@/contexts/DataContext';
 import { navigateTo } from '@/navigation';
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  LineChart,
-  Line,
-} from 'recharts';
-
 const statsCards = [
   { key: 'totalProperties', label: 'Propiedades', icon: Home, color: 'bg-blue-500' },
   { key: 'totalBookings', label: 'Reservas', icon: Calendar, color: 'bg-green-500' },
-  { key: 'totalRevenue', label: 'Importe en moneda base', icon: DollarSign, color: 'bg-yellow-500', format: 'currency' },
-  { key: 'occupancyRate', label: 'Ocupación', icon: TrendingUp, color: 'bg-purple-500', format: 'percent' },
 ];
 
 const activityDate = new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' });
@@ -37,38 +19,12 @@ const activityDate = new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeSt
 export default function AdminDashboard() {
   const { hasRole } = useAuth();
   const { stats, bookings, properties } = useData();
-  const [revenueData, setRevenueData] = useState<any[]>([]);
 
   useEffect(() => {
     if (!hasRole('admin')) {
       navigateTo('/dashboard');
     }
   }, [hasRole]);
-
-  useEffect(() => {
-    // Generate monthly revenue data
-    const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun'];
-    const data = months.map((month) => ({
-      month,
-      revenue: Math.floor(Math.random() * 50000) + 20000,
-      bookings: Math.floor(Math.random() * 50) + 20,
-    }));
-    setRevenueData(data);
-  }, []);
-
-  const formatValue = (value: number, format?: string) => {
-    if (format === 'currency') {
-      return new Intl.NumberFormat('es-CA', {
-        style: 'currency',
-        currency: 'CAD',
-        maximumFractionDigits: 0,
-      }).format(value);
-    }
-    if (format === 'percent') {
-      return `${value}%`;
-    }
-    return value.toString();
-  };
 
   const recentActivity = bookings
     .map(booking => ({ booking, createdAt: new Date(booking.createdAt) }))
@@ -77,7 +33,7 @@ export default function AdminDashboard() {
     .slice(0, 4);
 
   const upcomingBookings = bookings
-    .filter(b => b.status === 'confirmed')
+    .filter(b => b.status === 'confirmed' && new Date(b.checkIn).getTime() >= new Date().setHours(0, 0, 0, 0))
     .sort((a, b) => new Date(a.checkIn).getTime() - new Date(b.checkIn).getTime())
     .slice(0, 5);
 
@@ -90,7 +46,7 @@ export default function AdminDashboard() {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-4">
         {statsCards.map((card) => {
           const value = stats[card.key as keyof typeof stats] || 0;
           return (
@@ -100,83 +56,17 @@ export default function AdminDashboard() {
                   <div>
                     <p className="text-sm text-gray-500">{card.label}</p>
                     <p className="text-2xl font-bold text-gray-900 mt-1">
-                      {formatValue(value, card.format)}
+                      {value}
                     </p>
                   </div>
                   <div className={`w-12 h-12 rounded-xl ${card.color} flex items-center justify-center`}>
                     <card.icon className="w-6 h-6 text-white" />
                   </div>
                 </div>
-                <div className="flex items-center gap-1 mt-4 text-sm">
-                  <ArrowUpRight className="w-4 h-4 text-green-500" />
-                  <span className="text-green-500 font-medium">+12%</span>
-                  <span className="text-gray-400">vs mes pasado</span>
-                </div>
               </CardContent>
             </Card>
           );
         })}
-      </div>
-
-      {/* Charts Row */}
-      <div className="grid lg:grid-cols-2 gap-6">
-        {/* Revenue Chart */}
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle>Ingresos Mensuales</CardTitle>
-            <Button variant="ghost" size="sm" className="text-teal-600" onClick={() => navigateTo('/dashboard/bookings')}>
-              Ver detalles <ChevronRight className="w-4 h-4 ml-1" />
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={revenueData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                  <XAxis dataKey="month" stroke="#6b7280" fontSize={12} />
-                  <YAxis stroke="#6b7280" fontSize={12} tickFormatter={(v) => `$${v / 1000}k`} />
-                  <Tooltip
-                    formatter={(v: number) => [`$${v.toLocaleString()}`, 'Ingresos']}
-                    contentStyle={{ borderRadius: 8, border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-                  />
-                  <Bar dataKey="revenue" fill="#0d9488" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Bookings Chart */}
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle>Reservas por Mes</CardTitle>
-            <Button variant="ghost" size="sm" className="text-teal-600" onClick={() => navigateTo('/dashboard/bookings')}>
-              Ver detalles <ChevronRight className="w-4 h-4 ml-1" />
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={revenueData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                  <XAxis dataKey="month" stroke="#6b7280" fontSize={12} />
-                  <YAxis stroke="#6b7280" fontSize={12} />
-                  <Tooltip
-                    formatter={(v: number) => [v, 'Reservas']}
-                    contentStyle={{ borderRadius: 8, border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="bookings"
-                    stroke="#0891b2"
-                    strokeWidth={3}
-                    dot={{ fill: '#0891b2', strokeWidth: 2, r: 4 }}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
       </div>
 
       {/* Bottom Row */}

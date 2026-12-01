@@ -3,13 +3,17 @@ import { useAuth } from '@/contexts/AuthContext';
 import { authAPI, propertiesAPI, suppliesAPI, bookingsAPI, statsAPI } from '@/services/api';
 import type { Property, Booking, BookingInput, Supply, DashboardStats, OwnerStats } from '@/types/user';
 
+type LoadStatus = 'loading' | 'ready' | 'error';
+
 interface DataContextType {
   properties: Property[];
   managedProperties: Property[];
-  managedPropertiesStatus: 'loading' | 'ready' | 'error';
+  managedPropertiesStatus: LoadStatus;
   reloadManagedProperties: () => void;
   bookings: Booking[];
+  bookingsStatus: LoadStatus;
   supplies: Supply[];
+  suppliesStatus: LoadStatus;
   stats: DashboardStats;
   isLoading: boolean;
   // Properties
@@ -48,6 +52,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [properties, setProperties] = useState<Property[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [supplies, setSupplies] = useState<Supply[]>([]);
+  const [bookingsStatus, setBookingsStatus] = useState<LoadStatus>('loading');
+  const [suppliesStatus, setSuppliesStatus] = useState<LoadStatus>('loading');
   const [stats, setStats] = useState<DashboardStats>(defaultStats);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -57,7 +63,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const mustChangePassword = user?.mustChangePassword;
   const [managedProperties, setManagedProperties] = useState<Property[]>([]);
 
-  const [managedPropertiesStatus, setManagedPropertiesStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [managedPropertiesStatus, setManagedPropertiesStatus] = useState<LoadStatus>('loading');
   const [managedPropertiesRequest, setManagedPropertiesRequest] = useState(0);
 
   const reloadManagedProperties = () => {
@@ -89,13 +95,31 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let active = true;
     setBookings([]);
+    setBookingsStatus('loading');
+    setSuppliesStatus('loading');
     setSupplies([]);
     setManagedProperties([]);
     setStats(defaultStats);
     if (userId && !mustChangePassword) {
-      bookingsAPI.getAll().then(data => { if (active) setBookings(data); }).catch(console.error);
+      bookingsAPI.getAll().then(data => {
+        if (!active) return;
+        setBookings(data);
+        setBookingsStatus('ready');
+      }).catch(error => {
+        if (!active) return;
+        console.error(error);
+        setBookingsStatus('error');
+      });
       if (role === 'admin' || role === 'owner' || role === 'cleaner') {
-        suppliesAPI.getAll().then(data => { if (active) setSupplies(data); }).catch(console.error);
+        suppliesAPI.getAll().then(data => {
+          if (!active) return;
+          setSupplies(data);
+          setSuppliesStatus('ready');
+        }).catch(error => {
+          if (!active) return;
+          console.error(error);
+          setSuppliesStatus('error');
+        });
       }
       if (role === 'admin') statsAPI.getDashboard().then(data => { if (active) setStats(data); }).catch(console.error);
     }
@@ -162,10 +186,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   // ==================== SUPPLIES (INSUMOS) ====================
 
   const fetchSupplies = async () => {
+    setSuppliesStatus('loading');
     try {
       const data = await suppliesAPI.getAll();
       setSupplies(data);
+      setSuppliesStatus('ready');
     } catch (error) {
+      setSuppliesStatus('error');
       console.error('Error fetching supplies:', error);
     }
   };
@@ -220,10 +247,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   // ==================== BOOKINGS ====================
 
   const fetchBookings = async () => {
+    setBookingsStatus('loading');
     try {
       const data = await bookingsAPI.getAll();
       setBookings(data);
+      setBookingsStatus('ready');
     } catch (error) {
+      setBookingsStatus('error');
       console.error('Error fetching bookings:', error);
     }
   };
@@ -272,7 +302,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       managedPropertiesStatus,
       reloadManagedProperties,
       bookings,
+      bookingsStatus,
       supplies,
+      suppliesStatus,
       stats,
       isLoading,
       fetchProperties,

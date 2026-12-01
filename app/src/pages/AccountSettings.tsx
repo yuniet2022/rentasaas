@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/AuthContext';
 import { authAPI } from '@/services/api';
 import { navigateTo } from '@/navigation';
+import type { ChargeCurrency } from '@/types/user';
 import { toast } from 'sonner';
 
 export default function AccountSettings() {
@@ -11,6 +12,7 @@ export default function AccountSettings() {
   const [firstName, setFirstName] = useState(user?.firstName || '');
   const [lastName, setLastName] = useState(user?.lastName || '');
   const [phone, setPhone] = useState(user?.phone || '');
+  const [preferredCurrency, setPreferredCurrency] = useState<ChargeCurrency | ''>(user?.preferredCurrency ?? '');
   const [avatar, setAvatar] = useState<string | null | undefined>(undefined);
   const preview = avatar === undefined ? user?.avatar : avatar;
   const [currentPassword, setCurrentPassword] = useState('');
@@ -21,7 +23,7 @@ export default function AccountSettings() {
     event.preventDefault();
     setBusy(true);
     try {
-      const profile = await authAPI.updateProfile({ firstName, lastName, phone, avatar });
+      const profile = await authAPI.updateProfile({ firstName, lastName, phone, avatar, preferredCurrency: user?.role === 'owner' ? preferredCurrency || undefined : undefined });
       updateProfile(profile);
       toast.success('Perfil guardado');
     } catch (error) {
@@ -71,6 +73,18 @@ export default function AccountSettings() {
           <label className="block text-sm">Apellido<Input required maxLength={100} value={lastName} onChange={e => setLastName(e.target.value)} /></label>
           <label className="block text-sm">Correo<Input value={user?.email || ''} readOnly /></label>
           <label className="block text-sm">Teléfono<Input type="tel" maxLength={20} value={phone} onChange={e => setPhone(e.target.value)} /></label>
+          {user?.role === 'owner' && (
+            <label className="block space-y-1 text-sm">
+              <span>Moneda predeterminada</span>
+              <select className="block w-full rounded-md border bg-white p-2" value={preferredCurrency}
+                onChange={event => setPreferredCurrency(event.target.value as ChargeCurrency | '')}>
+                <option value="" disabled>Selecciona USD o CLP</option>
+                <option value="USD">USD · Dólar estadounidense</option>
+                <option value="CLP">CLP · Peso chileno</option>
+              </select>
+              <span className="block text-gray-600">Se propone al crear alojamientos y registrar reservas manuales.</span>
+            </label>
+          )}
           <Button disabled={busy}>Guardar perfil</Button>
         </form>
       )}

@@ -26,7 +26,7 @@ export default function ReservationForm({
   const { user } = useAuth();
   const { addBooking } = useData();
   const [propertyId, setPropertyId] = useState(String(properties.length === 1 ? properties[0].id : ''));
-  const [currency, setCurrency] = useState<ChargeCurrency>('CLP');
+  const [currency, setCurrency] = useState<ChargeCurrency>(user?.preferredCurrency ?? 'CLP');
   const [collector, setCollector] = useState<PaymentCollector>('unknown');
   const [source, setSource] = useState<'direct' | 'booking'>('direct');
   const [busy, setBusy] = useState(false);

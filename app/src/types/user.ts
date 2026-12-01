@@ -9,6 +9,7 @@ export interface User {
   phone?: string;
   role: UserRole;
   avatar?: string | null;
+  preferredCurrency?: ChargeCurrency | null;
   mustChangePassword?: boolean;
   isActive?: boolean;
   approvalPending?: boolean;
@@ -80,6 +81,7 @@ export interface Booking {
   source: 'direct' | 'booking' | 'airbnb' | 'vrbo';
   externalId?: string;
   paymentStatus?: string;
+  confirmedPayments?: { id: number; amount: number | string; currency: string | null; paidAt: string | null }[];
   guestName: string;
   guestEmail: string;
   guestPhone?: string;

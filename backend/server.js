@@ -250,6 +250,7 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
         phone: user.phone,
         role: user.role,
         avatar: user.avatar,
+        preferredCurrency: user.preferred_currency,
         mustChangePassword: temporary
       }
     });
@@ -451,7 +452,10 @@ app.delete('/api/users/:id', authenticateToken, requireRole(['admin']), async (r
 });
 
 app.put('/api/account/profile', authenticateToken, async (req, res, next) => {
-  const { firstName, lastName, phone, avatar } = req.body;
+  const { firstName, lastName, phone, avatar, preferredCurrency } = req.body;
+  if (preferredCurrency !== undefined && (req.user.role !== 'owner' || !['USD', 'CLP'].includes(preferredCurrency))) {
+    return res.status(400).json({ error: 'Selecciona USD o CLP para la moneda predeterminada' });
+  }
   if (typeof firstName !== 'string' || !firstName.trim() || firstName.length > 100 ||
       typeof lastName !== 'string' || !lastName.trim() || lastName.length > 100 ||
       typeof phone !== 'string' || phone.length > 20 ||
@@ -461,9 +465,10 @@ app.put('/api/account/profile', authenticateToken, async (req, res, next) => {
   }
   try {
     const result = await query(
-      `UPDATE users SET first_name=$2,last_name=$3,phone=$4,avatar=CASE WHEN $6::boolean THEN $5 ELSE avatar END,updated_at=now()
-       WHERE id=$1 AND is_active RETURNING first_name AS "firstName",last_name AS "lastName",phone,avatar`,
-      [req.user.id, firstName.trim(), lastName.trim(), phone.trim(), avatar ?? null, avatar !== undefined]
+      `UPDATE users SET first_name=$2,last_name=$3,phone=$4,avatar=CASE WHEN $6::boolean THEN $5 ELSE avatar END,
+              preferred_currency=COALESCE($7, preferred_currency),updated_at=now()
+       WHERE id=$1 AND is_active RETURNING first_name AS "firstName",last_name AS "lastName",phone,avatar,preferred_currency AS "preferredCurrency"`,
+      [req.user.id, firstName.trim(), lastName.trim(), phone.trim(), avatar ?? null, avatar !== undefined, preferredCurrency ?? null]
     );
     if (!result.rowCount) return res.status(404).json({ error: 'Cuenta no disponible' });
     res.json(result.rows[0]);
@@ -1042,7 +1047,12 @@ const bookingPaymentStatus = `COALESCE((
 app.get('/api/bookings', authenticateToken, async (req, res) => {
   try {
     const result = await query(
-      `SELECT b.*, p.title as property_title, p.location as property_location, ${bookingPaymentStatus} AS payment_status
+      `SELECT b.*, p.title as property_title, p.location as property_location, ${bookingPaymentStatus} AS payment_status,
+              CASE WHEN $1 = 'owner' THEN (
+                SELECT json_agg(json_build_object('id', paid.id, 'amount', paid.amount, 'currency', paid.currency, 'paidAt', paid.paid_at)
+                                ORDER BY paid.paid_at DESC NULLS LAST, paid.id DESC)
+                FROM payments paid WHERE paid.booking_id=b.id AND paid.status='completed'
+              ) END AS confirmed_payments
        FROM bookings b
        JOIN properties p ON b.property_id = p.id
        WHERE $1 = 'admin'
@@ -1069,6 +1079,7 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
       totalPrice: b.total_price,
       status: b.status,
       paymentStatus: b.payment_status,
+      ...(req.user.role === 'owner' ? { confirmedPayments: b.confirmed_payments ?? [] } : {}),
       chargeCurrency: b.charge_currency,
       paymentCollector: b.payment_collector,
       source: b.source,
@@ -1839,9 +1850,9 @@ app.get('/api/ready', async (_req, res) => {
          AND to_regclass('payments') IS NOT NULL
          AND to_regclass('settings') IS NOT NULL
          AND to_regclass('booking_whatsapp_messages') IS NOT NULL
-       AND (SELECT count(*)=3 FROM information_schema.columns
+       AND (SELECT count(*)=4 FROM information_schema.columns
             WHERE table_schema = current_schema() AND table_name='users'
-              AND column_name IN ('session_version','owner_approval_pending','deleted_at'))
+              AND column_name IN ('session_version','owner_approval_pending','deleted_at','preferred_currency'))
          AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema()
            AND table_name='properties' AND column_name='archived_at')
          AND (SELECT count(*)=2 FROM information_schema.columns WHERE table_schema=current_schema()
