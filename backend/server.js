@@ -987,6 +987,8 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
       totalPrice: b.total_price,
       status: b.status,
       paymentStatus: b.payment_status,
+      chargeCurrency: b.charge_currency,
+      paymentCollector: b.payment_collector,
       source: b.source,
       externalId: b.external_id,
       guestName: b.guest_name,
@@ -1034,6 +1036,8 @@ app.get('/api/guest-booking', async (req, res, next) => {
       `SELECT b.guest_name AS "guestName", b.guest_phone AS "guestPhone",
               b.check_in::text AS "checkIn", b.check_out::text AS "checkOut",
               p.title AS "propertyName",
+              CASE WHEN b.payment_collector='booking' THEN NULL ELSE b.total_price END AS "totalPrice",
+              b.charge_currency AS "chargeCurrency", b.payment_collector AS "paymentCollector",
               ${bookingPaymentStatus} AS "paymentStatus"
        FROM bookings b JOIN properties p ON p.id = b.property_id
        WHERE b.id = $1 AND b.check_out >= CURRENT_DATE`,
@@ -1056,6 +1060,14 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client', 'ow
   const manual = req.user.role === 'owner' || (req.user.role === 'admin' && req.body.manual === true);
   const source = manual ? req.body.source || 'direct' : 'direct';
   const externalId = typeof req.body.externalId === 'string' ? req.body.externalId.trim() : '';
+  const chargeCurrency = manual ? req.body.chargeCurrency ?? null : null;
+  const paymentCollector = source === 'booking' ? req.body.paymentCollector ?? 'unknown' : null;
+  if ((chargeCurrency !== null && !['USD', 'CLP'].includes(chargeCurrency)) ||
+      (source === 'booking' && !['booking', 'lodging', 'unknown'].includes(paymentCollector)) ||
+      (paymentCollector === 'lodging' && !chargeCurrency)) {
+    return res.status(400).json({ error: 'Selecciona quién cobra y la moneda del pago' });
+  }
+
   const validDate = (value) => {
     if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
     const date = new Date(value);
@@ -1095,7 +1107,9 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client', 'ow
       failure = [404, 'Alojamiento no disponible'];
     } else if ((!manual && checkIn < property.today) || guests > property.guests ||
         !Number.isFinite(totalPrice) || totalPrice < 0 || totalPrice > 99999999.99 ||
-        (manual && (req.body.totalPrice == null || req.body.totalPrice === ''))) {
+        (manual && (req.body.totalPrice == null || req.body.totalPrice === '')) ||
+        (chargeCurrency === 'CLP' && !Number.isInteger(totalPrice)) ||
+        (chargeCurrency === 'USD' && Math.abs(totalPrice * 100 - Math.round(totalPrice * 100)) > 0.00001)) {
       failure = [400, 'Revisa las fechas, la capacidad y el importe de la reserva'];
     } else {
       const { rows: [existing] } = await connection.query(
@@ -1114,11 +1128,11 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client', 'ow
     }
     const { rows: [booking] } = await connection.query(
       `INSERT INTO bookings (property_id,client_id,check_in,check_out,guests,total_price,
-        guest_name,guest_email,guest_phone,special_requests,source,status,external_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+        guest_name,guest_email,guest_phone,special_requests,source,status,external_id,charge_currency,payment_collector)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
       [propertyId, manual ? null : req.user.id, checkIn, checkOut, guests, totalPrice, guestName.trim(),
         guestEmail?.trim(), guestPhone?.trim(), specialRequests, source, manual ? 'confirmed' : 'pending',
-        source === 'booking' ? externalId : null]
+        source === 'booking' ? externalId : null, chargeCurrency, paymentCollector]
     );
     if (whatsappRecipient && bookingWhatsApp.configured()) {
       await connection.query('INSERT INTO booking_whatsapp_messages (booking_id, recipient) VALUES ($1,$2)',
@@ -1129,6 +1143,7 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client', 'ow
       id: booking.id, propertyId, propertyTitle: property.title, propertyLocation: property.location,
       clientId: booking.client_id, checkIn, checkOut, guests, totalPrice: booking.total_price,
       status: booking.status, paymentStatus: 'unpaid', source, externalId: booking.external_id,
+      chargeCurrency: booking.charge_currency, paymentCollector: booking.payment_collector,
       guestName: booking.guest_name, guestEmail: booking.guest_email, guestPhone: booking.guest_phone,
       specialRequests: booking.special_requests, createdAt: booking.created_at,
     });
@@ -1694,7 +1709,7 @@ app.get('/api/stats', authenticateToken, requireRole(['admin']), async (req, res
   try {
     const propertiesCount = await query('SELECT COUNT(*) FROM properties WHERE is_active = true');
     const bookingsCount = await query('SELECT COUNT(*) FROM bookings');
-    const revenueResult = await query('SELECT COALESCE(SUM(total_price), 0) as total FROM bookings WHERE status IN (\'confirmed\', \'completed\')');
+    const revenueResult = await query('SELECT COALESCE(SUM(total_price), 0) as total FROM bookings WHERE charge_currency IS NULL AND status IN (\'confirmed\', \'completed\')');
     
     res.json({
       totalProperties: parseInt(propertiesCount.rows[0].count),
@@ -1731,7 +1746,9 @@ app.get('/api/ready', async (_req, res) => {
             WHERE table_schema = current_schema() AND table_name='users'
               AND column_name IN ('session_version','owner_approval_pending','deleted_at'))
          AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema()
-           AND table_name='properties' AND column_name='archived_at') AS ready
+           AND table_name='properties' AND column_name='archived_at')
+         AND (SELECT count(*)=2 FROM information_schema.columns WHERE table_schema=current_schema()
+           AND table_name='bookings' AND column_name IN ('charge_currency','payment_collector')) AS ready
     `);
     res.status(schema.ready ? 200 : 503).json({ status: schema.ready ? 'ready' : 'unavailable' });
   } catch {

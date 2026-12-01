@@ -7,7 +7,7 @@ import {
   DollarSign,
   MapPin,
 } from 'lucide-react';
-import { paymentStatusLabels } from '@/types/user';
+import { formatChargeAmount, paymentStatusLabels } from '@/types/user';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
@@ -219,7 +219,7 @@ export default function BookingsManagement() {
                           </p>
                           <p className="font-medium text-teal-600 flex items-center gap-1">
                             <DollarSign className="w-4 h-4" />
-                            ${booking.totalPrice}
+                            {booking.chargeCurrency ? formatChargeAmount(booking.totalPrice, booking.chargeCurrency) : `$${booking.totalPrice}`}
                           </p>
                         </div>
                       </div>

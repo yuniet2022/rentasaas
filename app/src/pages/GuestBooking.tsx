@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { paymentStatusLabels } from '@/types/user';
+import { formatChargeAmount, paymentStatusLabels } from '@/types/user';
 import { Button } from '@/components/ui/button';
 import { guestBookingAPI, type GuestBooking } from '@/services/api';
 
@@ -39,6 +39,10 @@ export default function GuestBookingPage() {
           <dt>Entrada</dt><dd><time dateTime={booking.checkIn}>{booking.checkIn.split('-').reverse().join('/')}</time></dd>
           <dt>Salida</dt><dd><time dateTime={booking.checkOut}>{booking.checkOut.split('-').reverse().join('/')}</time></dd>
           <dt>Teléfono registrado</dt><dd>{booking.guestPhone || 'Sin registrar'}</dd>
+          {booking.chargeCurrency && booking.totalPrice !== null && (
+            <><dt>Importe de la reserva</dt><dd>{formatChargeAmount(booking.totalPrice, booking.chargeCurrency)}</dd></>
+          )}
+          {booking.paymentCollector === 'booking' && <><dt>Cobro</dt><dd>A cargo de Booking.com</dd></>}
           <dt>Estado del pago</dt><dd aria-live="polite">{paymentStatusLabels[booking.paymentStatus] || 'Por verificar'}</dd>
         </dl>
       )}

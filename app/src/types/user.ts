@@ -40,12 +40,21 @@ export const paymentStatusLabels: Record<string, string> = {
   cancelled: 'Cancelado',
 };
 
+export type ChargeCurrency = 'USD' | 'CLP';
+export type PaymentCollector = 'lodging' | 'booking' | 'unknown';
+
+export function formatChargeAmount(amount: number | string, currency: ChargeCurrency) {
+  return new Intl.NumberFormat('es-CL', { style: 'currency', currency, currencyDisplay: 'code' }).format(Number(amount));
+}
+
 export interface BookingInput {
   propertyId: number | string;
   checkIn: string;
   checkOut: string;
   guests: number;
   totalPrice?: number;
+  chargeCurrency?: ChargeCurrency;
+  paymentCollector?: PaymentCollector;
   guestName: string;
   guestEmail?: string;
   guestPhone?: string;
@@ -65,6 +74,8 @@ export interface Booking {
   checkOut: string;
   guests: number;
   totalPrice: number;
+  chargeCurrency?: ChargeCurrency | null;
+  paymentCollector?: PaymentCollector | null;
   status: 'confirmed' | 'pending' | 'cancelled' | 'completed';
   source: 'direct' | 'booking' | 'airbnb' | 'vrbo';
   externalId?: string;

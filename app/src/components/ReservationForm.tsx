@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/AuthContext';
 import { useData } from '@/contexts/DataContext';
 import { configAPI } from '@/services/api';
-import type { Property } from '@/types/user';
+import type { ChargeCurrency, PaymentCollector, Property } from '@/types/user';
 import { toast } from 'sonner';
 
 interface ReservationFormProps {
@@ -26,6 +26,8 @@ export default function ReservationForm({
   const { user } = useAuth();
   const { addBooking } = useData();
   const [propertyId, setPropertyId] = useState(String(properties.length === 1 ? properties[0].id : ''));
+  const [currency, setCurrency] = useState<ChargeCurrency>('CLP');
+  const [collector, setCollector] = useState<PaymentCollector>('unknown');
   const [source, setSource] = useState<'direct' | 'booking'>('direct');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -56,11 +58,14 @@ export default function ReservationForm({
         checkIn: field('checkIn'), checkOut: field('checkOut'), guests: Number(field('guests')),
         guestName: field('guestName'), guestEmail: field('guestEmail'), guestPhone: field('guestPhone'),
         totalPrice: manual ? Number(field('totalPrice')) : undefined,
+        chargeCurrency: manual ? currency : undefined,
+        paymentCollector: source === 'booking' ? collector : undefined,
         whatsappOptIn: !manual && whatsappEnabled && data.has('whatsappOptIn'),
       });
       if (manual) {
         form.reset();
         setSource('direct');
+        setCollector('unknown');
         toast.success('Reserva registrada');
       } else {
         setSaved(true);
@@ -91,9 +96,20 @@ export default function ReservationForm({
               <option value="direct">Directa</option><option value="booking">Booking.com</option>
             </select>
           </label>
-          {source === 'booking' && <label className={fieldClass}>Número de reserva de Booking.com
-            <Input name="externalId" maxLength={100} required />
-          </label>}
+          {source === 'booking' && (
+            <>
+              <label className={fieldClass}>Número de reserva de Booking.com
+                <Input name="externalId" maxLength={100} required />
+              </label>
+              <label className={fieldClass}>Quién cobra según Booking.com
+                <select className={selectClass} value={collector} onChange={event => setCollector(event.target.value as PaymentCollector)}>
+                  <option value="unknown">Por verificar</option>
+                  <option value="lodging">El alojamiento</option>
+                  <option value="booking">Booking.com</option>
+                </select>
+              </label>
+            </>
+          )}
         </>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
@@ -126,9 +142,17 @@ export default function ReservationForm({
         </label>
       )}
       {manual ? (
-        <label className={fieldClass}>Importe total en la moneda del alojamiento
-          <Input type="number" name="totalPrice" required min={0} max={99999999.99} step=".01" />
-        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className={fieldClass}>Moneda de la reserva
+            <select className={selectClass} value={currency} onChange={event => setCurrency(event.target.value === 'USD' ? 'USD' : 'CLP')}>
+              <option value="CLP">CLP · Peso chileno</option>
+              <option value="USD">USD · Dólar estadounidense</option>
+            </select>
+          </label>
+          <label className={fieldClass}>Importe total
+            <Input type="number" name="totalPrice" required min={0} max={99999999.99} step={currency === 'CLP' ? '1' : '.01'} />
+          </label>
+        </div>
       ) : <p className="text-sm text-gray-600">La solicitud queda pendiente y no realiza un cobro.</p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       <Button disabled={busy || !properties.length}>{busy ? 'Guardando…' : manual ? 'Registrar reserva' : 'Solicitar reserva'}</Button>

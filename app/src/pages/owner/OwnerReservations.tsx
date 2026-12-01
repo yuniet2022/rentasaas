@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import ReservationForm from '@/components/ReservationForm';
 import { Button } from '@/components/ui/button';
-import { paymentStatusLabels } from '@/types/user';
+import { formatChargeAmount, paymentStatusLabels } from '@/types/user';
 import { useData } from '@/contexts/DataContext';
 import { bookingsAPI } from '@/services/api';
 import { toast } from 'sonner';
@@ -57,6 +57,10 @@ export default function OwnerReservations() {
           <p className="text-sm text-gray-600">
             {booking.source === 'booking' ? 'Booking.com' : 'Directa'}{booking.externalId ? ` · N.º ${booking.externalId}` : ''}
           </p>
+          {booking.chargeCurrency && <p className="text-sm text-gray-700">Importe: {formatChargeAmount(booking.totalPrice, booking.chargeCurrency)}</p>}
+          {booking.source === 'booking' && <p className="text-sm text-gray-600">
+            Cobro: {booking.paymentCollector === 'lodging' ? 'A cargo del alojamiento' : booking.paymentCollector === 'booking' ? 'A cargo de Booking.com' : 'Por verificar'}
+          </p>}
           <p className="text-sm text-gray-600">Pago: {paymentStatusLabels[booking.paymentStatus || 'unpaid']}</p>
           {booking.guestPhone && <p className="text-sm text-gray-600">{booking.guestPhone}</p>}
           {booking.status === 'pending' && ['unpaid', 'failed', 'cancelled'].includes(booking.paymentStatus || 'unpaid') && (

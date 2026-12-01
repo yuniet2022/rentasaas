@@ -27,7 +27,7 @@ import {
   Pie,
   Cell,
 } from 'recharts';
-import type { Supply } from '@/types/user';
+import { formatChargeAmount, type Supply } from '@/types/user';
 
 const categories = [
   { value: 'Limpieza', label: 'Limpieza', color: '#3b82f6' },
@@ -93,7 +93,7 @@ export default function OwnerDashboard() {
     }, 0);
 
     // Calculate revenue
-    const totalRevenue = myBookings.reduce((sum, b) => sum + Number(b.totalPrice), 0);
+    const totalRevenue = myBookings.filter(b => !b.chargeCurrency).reduce((sum, b) => sum + Number(b.totalPrice), 0);
     
     // Calculate expenses from supplies
     const totalExpenses = filteredSupplies.reduce((sum, s) => sum + (s.unitCost * s.quantity), 0);
@@ -122,6 +122,13 @@ export default function OwnerDashboard() {
   })).filter(item => item.value > 0);
 
   // Calculate monthly revenue data for bar chart
+  const recordedByCurrency = (['CLP', 'USD'] as const).flatMap(currency => {
+    const matching = bookings.filter(booking => booking.chargeCurrency === currency &&
+      (booking.status === 'confirmed' || booking.status === 'completed'));
+    if (!matching.length) return [];
+    return [{ currency, amount: matching.reduce((sum, booking) => sum + Number(booking.totalPrice), 0) }];
+  });
+
   const monthlyData = [
     { month: 'Ene', revenue: 4500, expenses: 1200 },
     { month: 'Feb', revenue: 5200, expenses: 1500 },
@@ -148,6 +155,17 @@ export default function OwnerDashboard() {
         <h1 className="text-2xl font-bold text-gray-900">¡Hola, {user?.firstName || 'Propietario'}!</h1>
         <p className="text-gray-500">Resumen de tus propiedades e insumos</p>
       </div>
+
+      {recordedByCurrency.length > 0 && (
+        <Card>
+          <CardHeader><CardTitle>Importes de reservas por moneda</CardTitle></CardHeader>
+          <CardContent className="flex flex-wrap gap-4">
+            {recordedByCurrency.map(({ currency, amount }) => (
+              <span key={currency} className="font-semibold">{formatChargeAmount(amount, currency)}</span>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Stats Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -198,7 +216,7 @@ export default function OwnerDashboard() {
               </div>
               <div>
                 <p className="text-2xl font-bold">${ownerStats.netIncome.toLocaleString('es-CA', { maximumFractionDigits: 0 })}</p>
-                <p className="text-xs text-gray-500">Ganancia Neta</p>
+                <p className="text-xs text-gray-500">Saldo en moneda base</p>
               </div>
             </div>
           </CardContent>
@@ -209,7 +227,7 @@ export default function OwnerDashboard() {
       <div className="grid lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between">
-            <CardTitle>Ingresos vs Gastos</CardTitle>
+            <CardTitle>Ingresos vs gastos en moneda base</CardTitle>
             <Badge variant="outline" className={ownerStats.monthlyRevenue - ownerStats.monthlyExpenses >= 0 ? 'text-green-600' : 'text-red-600'}>
               {ownerStats.monthlyRevenue - ownerStats.monthlyExpenses >= 0 ? '+' : ''}
               ${(ownerStats.monthlyRevenue - ownerStats.monthlyExpenses).toLocaleString('es-CA', { maximumFractionDigits: 0 })} este mes
@@ -293,7 +311,7 @@ export default function OwnerDashboard() {
                   const checkOut = new Date(b.checkOut);
                   return sum + Math.ceil((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
                 }, 0);
-                const totalRevenue = propertyBookings.reduce((sum, b) => sum + Number(b.totalPrice), 0);
+                const totalRevenue = propertyBookings.filter(b => !b.chargeCurrency).reduce((sum, b) => sum + Number(b.totalPrice), 0);
                 const totalSuppliesCost = propertySupplies.reduce((sum, s) => sum + (s.unitCost * s.quantity), 0);
 
                 return (
@@ -327,7 +345,7 @@ export default function OwnerDashboard() {
                     </div>
                     <div className="text-right">
                       <p className="text-lg font-bold text-teal-600">${(totalRevenue - totalSuppliesCost).toLocaleString('es-CA')}</p>
-                      <p className="text-xs text-gray-500">Ganancia neta</p>
+                      <p className="text-xs text-gray-500">Saldo en moneda base</p>
                       <div className="mt-2 flex flex-wrap justify-end gap-2">
                         <Button variant="outline" size="sm"
                           onClick={() => navigateTo(`/dashboard/my-properties/${property.id}/edit`)}>Editar</Button>
@@ -439,7 +457,7 @@ export default function OwnerDashboard() {
                 <DollarSign className="w-5 h-5 text-white" />
               </div>
               <div>
-                <p className="text-sm text-blue-600">Ingresos del Mes</p>
+                <p className="text-sm text-blue-600">Importe en moneda base</p>
                 <p className="text-xl font-bold text-blue-900">
                   ${ownerStats.monthlyRevenue.toLocaleString('es-CA', { maximumFractionDigits: 0 })}
                 </p>
@@ -471,7 +489,7 @@ export default function OwnerDashboard() {
                 <TrendingUp className="w-5 h-5 text-white" />
               </div>
               <div>
-                <p className={`text-sm ${ownerStats.netIncome >= 0 ? 'text-green-600' : 'text-orange-600'}`}>Ganancia Neta</p>
+                <p className={`text-sm ${ownerStats.netIncome >= 0 ? 'text-green-600' : 'text-orange-600'}`}>Saldo en moneda base</p>
                 <p className={`text-xl font-bold ${ownerStats.netIncome >= 0 ? 'text-green-900' : 'text-orange-900'}`}>
                   ${ownerStats.netIncome.toLocaleString('es-CA', { maximumFractionDigits: 0 })}
                 </p>

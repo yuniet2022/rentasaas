@@ -28,7 +28,7 @@ import {
 const statsCards = [
   { key: 'totalProperties', label: 'Propiedades', icon: Home, color: 'bg-blue-500' },
   { key: 'totalBookings', label: 'Reservas', icon: Calendar, color: 'bg-green-500' },
-  { key: 'totalRevenue', label: 'Ingresos', icon: DollarSign, color: 'bg-yellow-500', format: 'currency' },
+  { key: 'totalRevenue', label: 'Importe en moneda base', icon: DollarSign, color: 'bg-yellow-500', format: 'currency' },
   { key: 'occupancyRate', label: 'Ocupación', icon: TrendingUp, color: 'bg-purple-500', format: 'percent' },
 ];
 
