@@ -1,13 +1,21 @@
 import { useState } from 'react';
 import ReservationForm from '@/components/ReservationForm';
 import { Button } from '@/components/ui/button';
-import { formatChargeAmount, paymentStatusLabels } from '@/types/user';
+import { formatChargeAmount, paymentStatusLabels, type Booking } from '@/types/user';
 import { useData } from '@/contexts/DataContext';
 import { bookingsAPI } from '@/services/api';
 import { toast } from 'sonner';
 import { navigateTo } from '@/navigation';
 
 const statusLabels = { pending: 'Pendiente', confirmed: 'Confirmada', cancelled: 'Cancelada', completed: 'Completada' };
+
+const whatsappLabels = {
+  pending: 'En cola',
+  sending: 'Enviando',
+  accepted: 'Aceptado por WhatsApp',
+  failed: 'Rechazado por WhatsApp',
+  unknown: 'Envío sin confirmar',
+};
 
 export default function OwnerReservations() {
   const { bookings, managedProperties, managedPropertiesStatus, reloadManagedProperties, fetchBookings } = useData();
@@ -23,6 +31,20 @@ export default function OwnerReservations() {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'No se pudo actualizar la reserva');
     } finally {
+      setUpdatingId(null);
+    }
+  }
+
+  async function sendWhatsApp(booking: Booking) {
+    if (!window.confirm(`¿${booking.guestName} autorizó recibir el enlace de la reserva en ${booking.guestPhone}?`)) return;
+    setUpdatingId(booking.id);
+    try {
+      await bookingsAPI.sendWhatsApp(booking.id);
+      toast.success('Mensaje en cola para enviar por WhatsApp');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'No se pudo programar el envío');
+    } finally {
+      await fetchBookings();
       setUpdatingId(null);
     }
   }
@@ -76,6 +98,22 @@ export default function OwnerReservations() {
           </p>}
           <p className="text-sm text-gray-600">Pago: {paymentStatusLabels[booking.paymentStatus || 'unpaid']}</p>
           {booking.guestPhone && <p className="text-sm text-gray-600">{booking.guestPhone}</p>}
+          {(booking.canSendWhatsApp || booking.whatsappStatus) && (
+            <div className="flex flex-wrap items-center gap-2 border-t pt-2 text-sm">
+              <span>WhatsApp · {booking.whatsappStatus ? whatsappLabels[booking.whatsappStatus] : 'Sin envío registrado'}</span>
+              {booking.canSendWhatsApp && !booking.whatsappConfigured && (
+                <span className="text-gray-600">WhatsApp Business pendiente de configurar</span>
+              )}
+              {booking.canSendWhatsApp && booking.whatsappConfigured && (
+                !booking.guestPhone ? <span className="text-gray-600">Falta el teléfono del huésped</span> :
+                (!booking.whatsappStatus || booking.whatsappStatus === 'failed') && (
+                  <Button size="sm" variant="outline" disabled={updatingId !== null} onClick={() => void sendWhatsApp(booking)}>
+                    {booking.whatsappStatus === 'failed' ? 'Reintentar WhatsApp' : 'Enviar WhatsApp'}
+                  </Button>
+                )
+              )}
+            </div>
+          )}
           {booking.status === 'pending' && ['unpaid', 'failed', 'cancelled'].includes(booking.paymentStatus || 'unpaid') && (
             <div className="flex flex-wrap gap-2">
               <Button size="sm" disabled={updatingId !== null} onClick={() => void decide(booking.id, 'confirmed')}>Confirmar</Button>

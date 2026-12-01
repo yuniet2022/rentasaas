@@ -66,6 +66,8 @@ export interface BookingInput {
   manual?: boolean;
 }
 
+export type BookingWhatsAppStatus = 'pending' | 'sending' | 'accepted' | 'failed' | 'unknown';
+
 export interface Booking {
   id: string;
   propertyId: string | number;
@@ -81,6 +83,9 @@ export interface Booking {
   source: 'direct' | 'booking' | 'airbnb' | 'vrbo';
   externalId?: string;
   paymentStatus?: string;
+  whatsappStatus?: BookingWhatsAppStatus | null;
+  whatsappConfigured?: boolean;
+  canSendWhatsApp?: boolean;
   confirmedPayments?: { id: number; amount: number | string; currency: string | null; paidAt: string | null }[];
   guestName: string;
   guestEmail: string;

@@ -251,6 +251,10 @@ export const suppliesAPI = {
 // ==================== BOOKINGS API ====================
 
 export const bookingsAPI = {
+  sendWhatsApp: (id: string) => fetchAPI(`/bookings/${id}/whatsapp`, {
+    method: 'POST',
+    body: JSON.stringify({ whatsappOptIn: true }),
+  }),
   getAll: () => fetchAPI('/bookings'),
   
   setStatus: (id: string, status: 'confirmed' | 'cancelled') =>

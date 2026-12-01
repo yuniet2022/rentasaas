@@ -66,3 +66,5 @@ En Meta WhatsApp Business, usa una plantilla aprobada con cuatro variables de te
 En `.env`, configura `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_GRAPH_VERSION`, `WHATSAPP_EXTERNAL_BOOKING_TEMPLATE` y `WHATSAPP_TEMPLATE_LANGUAGE`. Aplica la configuración con `docker compose up -d --wait api`.
 
 El dueño registra la reserva con origen Booking.com, selecciona **Cobra el alojamiento**, introduce un importe positivo, el teléfono internacional y marca que el huésped autorizó el envío. La API programa un mensaje por reserva. La plantilla debe invitar al huésped a revisar su reserva mientras el pago desde ese enlace esté deshabilitado.
+
+Para una reserva existente, abre **Reservas → Enviar WhatsApp** y confirma el consentimiento del huésped. Pulsa **Actualizar** para consultar el estado. **Aceptado por WhatsApp** indica que Meta recibió la solicitud de envío.

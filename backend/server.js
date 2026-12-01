@@ -1043,11 +1043,16 @@ const bookingPaymentStatus = `COALESCE((
   ORDER BY (status = 'completed') DESC NULLS LAST, id DESC LIMIT 1
 ), 'unpaid')`;
 
+const canSendBookingWhatsApp = `b.source = 'booking' AND b.payment_collector = 'lodging'
+  AND b.charge_currency IS NOT NULL AND b.total_price > 0
+  AND b.status IN ('pending', 'confirmed') AND b.check_out >= CURRENT_DATE`;
+
 // List bookings visible to the authenticated user.
 app.get('/api/bookings', authenticateToken, async (req, res) => {
   try {
     const result = await query(
       `SELECT b.*, p.title as property_title, p.location as property_location, ${bookingPaymentStatus} AS payment_status,
+              message.status AS whatsapp_status, COALESCE(${canSendBookingWhatsApp}, false) AS whatsapp_eligible,
               CASE WHEN $1 = 'owner' THEN (
                 SELECT json_agg(json_build_object('id', paid.id, 'amount', paid.amount, 'currency', paid.currency, 'paidAt', paid.paid_at)
                                 ORDER BY paid.paid_at DESC NULLS LAST, paid.id DESC)
@@ -1055,6 +1060,7 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
               ) END AS confirmed_payments
        FROM bookings b
        JOIN properties p ON b.property_id = p.id
+       LEFT JOIN booking_whatsapp_messages message ON message.booking_id=b.id AND $1='owner'
        WHERE $1 = 'admin'
           OR ($1 = 'client' AND b.client_id = $2)
           OR ($1 = 'owner' AND p.owner_id = $2)
@@ -1079,7 +1085,12 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
       totalPrice: b.total_price,
       status: b.status,
       paymentStatus: b.payment_status,
-      ...(req.user.role === 'owner' ? { confirmedPayments: b.confirmed_payments ?? [] } : {}),
+      ...(req.user.role === 'owner' ? {
+        confirmedPayments: b.confirmed_payments ?? [],
+        whatsappStatus: b.whatsapp_status,
+        canSendWhatsApp: b.whatsapp_eligible,
+        whatsappConfigured: bookingWhatsApp.configured('booking'),
+      } : {}),
       chargeCurrency: b.charge_currency,
       paymentCollector: b.payment_collector,
       source: b.source,
@@ -1230,7 +1241,8 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client', 'ow
         guestEmail?.trim(), guestPhone?.trim(), specialRequests, source, manual ? 'confirmed' : 'pending',
         source === 'booking' ? externalId : null, chargeCurrency, paymentCollector]
     );
-    if (whatsappRecipient && bookingWhatsApp.configured(source)) {
+    const whatsappQueued = Boolean(whatsappRecipient && bookingWhatsApp.configured(source) && checkOut >= property.today);
+    if (whatsappQueued) {
       await connection.query('INSERT INTO booking_whatsapp_messages (booking_id, recipient) VALUES ($1,$2)',
         [booking.id, whatsappRecipient]);
     }
@@ -1240,6 +1252,11 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client', 'ow
       clientId: booking.client_id, checkIn, checkOut, guests, totalPrice: booking.total_price,
       status: booking.status, paymentStatus: 'unpaid', source, externalId: booking.external_id,
       chargeCurrency: booking.charge_currency, paymentCollector: booking.payment_collector,
+      ...(req.user.role === 'owner' ? {
+        canSendWhatsApp: source === 'booking' && paymentCollector === 'lodging' && totalPrice > 0 && checkOut >= property.today,
+        whatsappConfigured: bookingWhatsApp.configured('booking'),
+        whatsappStatus: whatsappQueued ? 'pending' : null,
+      } : {}),
       guestName: booking.guest_name, guestEmail: booking.guest_email, guestPhone: booking.guest_phone,
       specialRequests: booking.special_requests, createdAt: booking.created_at,
     });
@@ -1248,6 +1265,45 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client', 'ow
     next(error);
   } finally {
     connection?.release();
+  }
+});
+
+app.post('/api/bookings/:id/whatsapp', authenticateToken, requireRole(['owner']), async (req, res, next) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647 || req.body?.whatsappOptIn !== true) {
+    return res.status(400).json({ error: 'Confirma que el huésped autorizó el envío por WhatsApp' });
+  }
+  try {
+    const { rows: [booking] } = await query(
+      `SELECT b.guest_phone, COALESCE(${canSendBookingWhatsApp}, false) AS eligible
+       FROM bookings b JOIN properties p ON p.id=b.property_id WHERE b.id=$1 AND p.owner_id=$2`,
+      [id, req.user.id]
+    );
+    if (!booking) return res.status(404).json({ error: 'Reserva no disponible' });
+    if (!booking.eligible) return res.status(409).json({ error: 'Esta reserva no admite el envío del enlace por WhatsApp' });
+
+    const recipient = bookingWhatsApp.recipient(booking.guest_phone);
+    if (!recipient) return res.status(400).json({ error: 'La reserva necesita un teléfono con + y código de país' });
+    if (!bookingWhatsApp.configured('booking')) {
+      return res.status(503).json({ error: 'El envío desde Rentasaas requiere configurar WhatsApp Business' });
+    }
+
+    const queued = await query(
+      `INSERT INTO booking_whatsapp_messages (booking_id, recipient)
+       SELECT b.id, $3 FROM bookings b JOIN properties p ON p.id=b.property_id
+       WHERE b.id=$1 AND p.owner_id=$2 AND b.guest_phone=$4 AND (${canSendBookingWhatsApp})
+       ON CONFLICT (booking_id) DO UPDATE
+       SET recipient=EXCLUDED.recipient, status='pending', attempts=0, next_attempt_at=now(), provider_message_id=NULL
+       WHERE booking_whatsapp_messages.status='failed'
+       RETURNING status`,
+      [id, req.user.id, recipient, booking.guest_phone]
+    );
+    if (!queued.rowCount) {
+      return res.status(409).json({ error: 'Ya hay un envío registrado o cambió la reserva. Actualiza la ficha para ver su estado.' });
+    }
+    res.status(202).json({ status: 'pending' });
+  } catch (error) {
+    next(error);
   }
 });
 
