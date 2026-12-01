@@ -741,7 +741,10 @@ app.get('/api/config/payments', async (req, res) => {
       "SELECT key, value FROM settings WHERE key IN ('stripe_enabled', 'stripe_publishable_key', 'paypal_enabled', 'paypal_client_id', 'paypal_mode', 'webpay_enabled', 'payment_currency', 'payment_tax_rate')"
     );
     
-    const config = { whatsapp_booking_enabled: bookingWhatsApp.configured() };
+    const config = {
+      whatsapp_booking_enabled: bookingWhatsApp.configured(),
+      whatsapp_external_booking_enabled: bookingWhatsApp.configured('booking'),
+    };
     result.rows.forEach(row => {
       if (['stripe_enabled', 'paypal_enabled', 'webpay_enabled'].includes(row.key)) {
         config[row.key] = row.value === 'true';
@@ -1127,8 +1130,10 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client', 'ow
     return res.status(400).json({ error: 'Revisa los datos, las fechas y el número de reserva' });
   }
 
-  const whatsappRecipient = !manual && whatsappOptIn === true ? bookingWhatsApp.recipient(guestPhone) : null;
-  if (!manual && whatsappOptIn === true && !whatsappRecipient) {
+  const wantsWhatsApp = whatsappOptIn === true && (!manual ||
+    (source === 'booking' && paymentCollector === 'lodging' && Number(req.body.totalPrice) > 0));
+  const whatsappRecipient = wantsWhatsApp ? bookingWhatsApp.recipient(guestPhone) : null;
+  if (wantsWhatsApp && !whatsappRecipient) {
     return res.status(400).json({ error: 'Ingresa un teléfono con + y código de país para recibir WhatsApp' });
   }
 
@@ -1176,7 +1181,7 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client', 'ow
         guestEmail?.trim(), guestPhone?.trim(), specialRequests, source, manual ? 'confirmed' : 'pending',
         source === 'booking' ? externalId : null, chargeCurrency, paymentCollector]
     );
-    if (whatsappRecipient && bookingWhatsApp.configured()) {
+    if (whatsappRecipient && bookingWhatsApp.configured(source)) {
       await connection.query('INSERT INTO booking_whatsapp_messages (booking_id, recipient) VALUES ($1,$2)',
         [booking.id, whatsappRecipient]);
     }

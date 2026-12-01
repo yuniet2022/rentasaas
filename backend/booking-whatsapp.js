@@ -1,12 +1,18 @@
 const { query } = require('./db');
 
-function configured() {
+function configured(source = 'direct') {
   return Boolean(
     process.env.WHATSAPP_ACCESS_TOKEN &&
     process.env.WHATSAPP_PHONE_NUMBER_ID &&
     process.env.WHATSAPP_GRAPH_VERSION &&
-    process.env.WHATSAPP_BOOKING_TEMPLATE
+    templateFor(source)
   );
+}
+
+function templateFor(source) {
+  return source === 'booking'
+    ? process.env.WHATSAPP_EXTERNAL_BOOKING_TEMPLATE
+    : process.env.WHATSAPP_BOOKING_TEMPLATE;
 }
 
 function recipient(phone) {
@@ -16,7 +22,7 @@ function recipient(phone) {
 }
 
 function start(createGuestToken) {
-  if (!configured()) return;
+  if (!configured() && !configured('booking')) return;
   let running = false;
 
   async function dispatch() {
@@ -30,6 +36,9 @@ function start(createGuestToken) {
           SELECT m.booking_id FROM booking_whatsapp_messages m
           JOIN bookings b ON b.id = m.booking_id
           WHERE m.status = 'pending' AND m.next_attempt_at <= now()
+            AND ((b.source = 'booking' AND $1::boolean AND b.payment_collector = 'lodging'
+                  AND b.charge_currency IS NOT NULL AND b.total_price > 0)
+              OR (b.source IS DISTINCT FROM 'booking' AND $2::boolean))
             AND b.status IN ('pending', 'confirmed') AND b.check_out >= CURRENT_DATE
           ORDER BY m.next_attempt_at, m.booking_id
           LIMIT 1 FOR UPDATE OF m SKIP LOCKED
@@ -39,11 +48,11 @@ function start(createGuestToken) {
               next_attempt_at = now() + interval '2 minutes'
           FROM candidate WHERE m.booking_id = candidate.booking_id RETURNING m.*
         )
-        SELECT claimed.*, b.guest_name, p.title,
+        SELECT claimed.*, b.source, b.guest_name, p.title,
                to_char(b.check_in, 'DD/MM/YYYY') AS check_in,
                to_char(b.check_out, 'DD/MM/YYYY') AS check_out
         FROM claimed JOIN bookings b ON b.id = claimed.booking_id
-        JOIN properties p ON p.id = b.property_id`);
+        JOIN properties p ON p.id = b.property_id`, [configured('booking'), configured()]);
       if (!message) return;
 
       let status = 'unknown';
@@ -64,7 +73,7 @@ function start(createGuestToken) {
             to: message.recipient,
             type: 'template',
             template: {
-              name: process.env.WHATSAPP_BOOKING_TEMPLATE,
+              name: templateFor(message.source),
               language: { code: process.env.WHATSAPP_TEMPLATE_LANGUAGE || 'es' },
               components: [
                 { type: 'body', parameters: values.map((text) => ({ type: 'text', text: text.replace(/\s+/g, ' ').trim() })) },

@@ -33,13 +33,13 @@ export default function ReservationForm({
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const [whatsappEnabled, setWhatsappEnabled] = useState(false);
+  const eligibleForWhatsApp = !manual || (source === 'booking' && collector === 'lodging');
   const property = properties.find(item => String(item.id) === propertyId);
 
   useEffect(() => {
-    if (manual) return;
     let active = true;
     configAPI.getPaymentConfig().then(config => {
-      if (active) setWhatsappEnabled(config.whatsapp_booking_enabled === true);
+      if (active) setWhatsappEnabled(config[manual ? 'whatsapp_external_booking_enabled' : 'whatsapp_booking_enabled'] === true);
     }).catch(() => {});
     return () => { active = false; };
   }, [manual]);
@@ -60,7 +60,7 @@ export default function ReservationForm({
         totalPrice: manual ? Number(field('totalPrice')) : undefined,
         chargeCurrency: manual ? currency : undefined,
         paymentCollector: source === 'booking' ? collector : undefined,
-        whatsappOptIn: !manual && whatsappEnabled && data.has('whatsappOptIn'),
+        whatsappOptIn: eligibleForWhatsApp && whatsappEnabled && data.has('whatsappOptIn'),
       });
       if (manual) {
         form.reset();
@@ -135,10 +135,12 @@ export default function ReservationForm({
           <Input type="tel" name="guestPhone" maxLength={20} defaultValue={manual ? '' : user?.phone} />
         </label>
       </div>
-      {!manual && whatsappEnabled && (
+      {eligibleForWhatsApp && whatsappEnabled && (
         <label className="flex items-start gap-2 text-sm">
           <input className="mt-1" type="checkbox" name="whatsappOptIn" />
-          Quiero recibir el enlace de mi reserva por WhatsApp en este número.
+          {manual
+            ? 'El huésped autorizó recibir el enlace de esta reserva por WhatsApp en este número.'
+            : 'Quiero recibir el enlace de mi reserva por WhatsApp en este número.'}
         </label>
       )}
       {manual ? (

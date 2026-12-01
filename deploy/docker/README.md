@@ -54,3 +54,11 @@ Agrega únicamente las variables de las pasarelas que quieras preparar a `deploy
 | Transbank Webpay Plus | CLP | `WEBPAY_ENABLED=true` y `WEBPAY_ENVIRONMENT=integration` usan las credenciales de prueba del SDK. Producción requiere el código de comercio y la clave de Transbank. |
 
 Aplica cambios de configuración con `docker compose up -d --wait api` desde `deploy/docker` y pulsa **Actualizar estado** en el panel. Este Compose mantiene deshabilitado el inicio de pagos. Mercado Pago y el cobro desde el enlace de Booking.com requieren integración adicional.
+
+### Enviar el enlace de una reserva de Booking.com por WhatsApp
+
+En Meta WhatsApp Business, usa una plantilla aprobada con cuatro variables de texto en este orden: huésped, alojamiento, fecha de entrada y fecha de salida. Agrega un botón URL en la primera posición. Configura el enlace dinámico como `https://<dominio>/reserva#reserva={{1}}` y verifica que WhatsApp preserve el fragmento al abrirlo.
+
+En `.env`, configura `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_GRAPH_VERSION`, `WHATSAPP_EXTERNAL_BOOKING_TEMPLATE` y `WHATSAPP_TEMPLATE_LANGUAGE`. Aplica la configuración con `docker compose up -d --wait api`.
+
+El dueño registra la reserva con origen Booking.com, selecciona **Cobra el alojamiento**, introduce un importe positivo, el teléfono internacional y marca que el huésped autorizó el envío. La API programa un mensaje por reserva. La plantilla debe invitar al huésped a revisar su reserva mientras el pago desde ese enlace esté deshabilitado.
