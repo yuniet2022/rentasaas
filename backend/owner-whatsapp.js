@@ -31,6 +31,7 @@ module.exports = function ownerWhatsAppRoutes(app, authenticateToken, requireRol
     try {
       const response = await fetch(`https://graph.facebook.com/${version}/${phoneNumberId}?fields=display_phone_number`, {
         headers: { Authorization: `Bearer ${accessToken}` },
+        redirect: 'error',
         signal: AbortSignal.timeout(8000),
       });
       const data = await response.json();

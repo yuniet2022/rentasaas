@@ -73,6 +73,7 @@ function start(createGuestToken, decrypt) {
         const values = [message.guest_name || 'Huésped', message.title, message.check_in, message.check_out];
         const response = await fetch(url, {
           method: 'POST',
+          redirect: 'error',
           signal: AbortSignal.timeout(10000),
           headers: {
             Authorization: `Bearer ${token}`,

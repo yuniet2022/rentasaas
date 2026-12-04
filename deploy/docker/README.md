@@ -114,3 +114,8 @@ de PayPal Empresas para USD, o de Mercado Pago Chile y Transbank Webpay.cl para 
 Cada enlace se guarda en la reserva y se muestra desde el enlace privado del huésped.
 Revisa el importe antes de publicar y confirma el abono en el portal del proveedor.
 Retirar el enlace de Rentasaas no lo cancela en la plataforma de pago.
+
+
+Los botones de Webpay.cl y PayPal en la reserva privada son enlaces de pago externos.
+El inicio de transacciones de la integración anterior de Webpay Plus permanece desactivado
+en este Compose. La consulta de transacciones registradas verifica los permisos de la reserva.

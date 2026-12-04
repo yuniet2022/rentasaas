@@ -40,6 +40,10 @@ const corsOptions = {
   allowedHeaders: ['Content-Type', 'Authorization']
 };
 app.use(cors(corsOptions));
+app.use('/api/auth', (_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 
 // Body Parsing
 const jsonParser = express.json({ limit: '10mb' });
@@ -91,6 +95,7 @@ const decrypt = (ciphertext) => {
 
 // Authentication middleware
 const authenticateToken = async (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
   const token = req.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
   if (!token) return res.status(401).json({ error: 'Access token required' });
 
@@ -741,7 +746,7 @@ app.get('/api/payment-gateways', authenticateToken, requireRole(['admin']), (_re
     },
   ];
   res.set('Cache-Control', 'no-store').json({
-    paymentsEnabled: process.env.PAYMENTS_ENABLED !== 'false',
+    paymentsEnabled: process.env.PAYMENTS_ENABLED === 'true',
     stripeGuestMode: guestStripe.enabled ? guestStripe.mode : null,
     providers,
   });
@@ -779,7 +784,7 @@ app.get('/api/config/payments', async (req, res) => {
     if (process.env.PAYPAL_CLIENT_ID) config.paypal_client_id = process.env.PAYPAL_CLIENT_ID;
     if (process.env.PAYPAL_MODE) config.paypal_mode = process.env.PAYPAL_MODE;
 
-    if (process.env.PAYMENTS_ENABLED === 'false') {
+    if (process.env.PAYMENTS_ENABLED !== 'true') {
       Object.assign(config, { stripe_enabled: false, paypal_enabled: false, webpay_enabled: false });
     }
 
@@ -1183,14 +1188,16 @@ app.post('/api/guest-booking/stripe', authenticateGuestLink, paymentLimiter, asy
 app.get('/api/guest-booking', authenticateGuestLink, async (req, res, next) => {
   try {
     const result = await query(
-      `SELECT b.guest_name AS "guestName", b.guest_phone AS "guestPhone",
+      `SELECT b.guest_name AS "guestName",
+              CASE WHEN length(b.guest_phone) > 4 THEN '•••• ' || right(b.guest_phone, 4) END AS "guestPhone",
               b.check_in::text AS "checkIn", b.check_out::text AS "checkOut",
               p.title AS "propertyName",
               CASE WHEN b.payment_collector='booking' THEN NULL ELSE b.total_price END AS "totalPrice",
               b.charge_currency AS "chargeCurrency", b.payment_collector AS "paymentCollector",
               ${bookingPaymentStatus} AS "paymentStatus"
        FROM bookings b JOIN properties p ON p.id = b.property_id
-       WHERE b.id = $1 AND b.check_out >= CURRENT_DATE`,
+       WHERE b.id = $1 AND b.check_out >= CURRENT_DATE
+         AND b.status IN ('pending','confirmed') AND p.archived_at IS NULL`,
       [req.guestBookingId]
     );
     if (!result.rowCount) {
@@ -1384,11 +1391,13 @@ app.put('/api/bookings/:id/status', authenticateToken, requireRole(['admin', 'ow
 });
 
 // Allow a staging deployment to exercise reservations without creating payments.
-if (process.env.PAYMENTS_ENABLED === 'false') {
+if (process.env.PAYMENTS_ENABLED !== 'true') {
   app.post([
     '/api/payments/stripe/create-intent',
     '/api/payments/paypal/create-order',
+    '/api/payments/paypal/capture-order',
     '/api/payments/webpay/create',
+    '/api/payments/webpay/confirm',
   ], (_req, res) => res.status(503).json({ error: 'Los cobros están deshabilitados' }));
 }
 
@@ -1401,15 +1410,12 @@ app.post('/api/payments/stripe/create-intent', authenticateToken, paymentLimiter
       return res.status(503).json({ error: 'Stripe is not configured' });
     }
 
-    const { bookingId, amount, currency = 'cad' } = req.body;
-
-    if (!bookingId || !amount) {
-      return res.status(400).json({ error: 'Booking ID and amount are required' });
-    }
+    const { bookingId } = req.body;
+    if (!bookingId) return res.status(400).json({ error: 'Booking ID is required' });
 
     // Verify booking exists and belongs to user
     const bookingResult = await query(
-      'SELECT * FROM bookings WHERE id = $1 AND client_id = $2',
+      "SELECT * FROM bookings WHERE id=$1 AND client_id=$2 AND status IN ('pending','confirmed') AND check_out>=CURRENT_DATE",
       [bookingId, req.user.id]
     );
 
@@ -1417,11 +1423,12 @@ app.post('/api/payments/stripe/create-intent', authenticateToken, paymentLimiter
       return res.status(404).json({ error: 'Booking not found' });
     }
 
-    if (bookingResult.rows[0].charge_currency) {
-      return res.status(503).json({ error: 'El cobro en la moneda de esta reserva aún no está habilitado' });
-    }
-
     const booking = bookingResult.rows[0];
+    const amount = Number(booking.total_price);
+    const currency = 'CAD';
+    if (booking.charge_currency || !Number.isFinite(amount) || amount <= 0) {
+      return res.status(409).json({ error: 'Usa el enlace privado para pagar esta reserva' });
+    }
 
     // Create payment intent
     const paymentIntent = await stripe.paymentIntents.create({
@@ -1447,13 +1454,13 @@ app.post('/api/payments/stripe/create-intent', authenticateToken, paymentLimiter
       paymentIntentId: paymentIntent.id
     });
   } catch (error) {
-    console.error('Stripe payment intent error:', error);
+    console.error('Stripe payment intent error:', error.code || error.name);
     res.status(500).json({ error: 'Failed to create payment intent' });
   }
 });
 
 // Stripe Webhook
-app.post('/api/webhooks/stripe', express.raw({ type: 'application/json' }), async (req, res) => {
+app.post('/api/webhooks/stripe', express.raw({ type: 'application/json', limit: '256kb' }), async (req, res) => {
   try {
     if (!stripe) {
       return res.status(503).json({ error: 'Stripe not configured' });
@@ -1466,40 +1473,29 @@ app.post('/api/webhooks/stripe', express.raw({ type: 'application/json' }), asyn
     try {
       event = stripe.webhooks.constructEvent(req.body, sig, endpointSecret);
     } catch (err) {
-      console.error('Webhook signature verification failed:', err.message);
-      return res.status(400).send(`Webhook Error: ${err.message}`);
+      return res.status(400).json({ error: 'Firma de Stripe inválida' });
     }
 
-    // Handle events
-    switch (event.type) {
-      case 'payment_intent.succeeded':
-        const paymentIntent = event.data.object;
-        await query(
-          `UPDATE payments SET status = 'completed', paid_at = CURRENT_TIMESTAMP 
-           WHERE provider_transaction_id = $1`,
-          [paymentIntent.id]
-        );
-        // Update booking status
-        if (paymentIntent.metadata?.bookingId) {
-          await query(
-            `UPDATE bookings SET status = 'confirmed' WHERE id = $1`,
-            [paymentIntent.metadata.bookingId]
-          );
-        }
-        break;
-
-      case 'payment_intent.payment_failed':
-        const failedPayment = event.data.object;
-        await query(
-          `UPDATE payments SET status = 'failed' WHERE provider_transaction_id = $1`,
-          [failedPayment.id]
-        );
-        break;
+    const intent = event.data.object;
+    if (event.type === 'payment_intent.succeeded') {
+      await query(
+        `WITH verified AS (
+           UPDATE payments SET status='completed', paid_at=now()
+           WHERE provider='stripe' AND provider_transaction_id=$1 AND status IN ('pending','failed')
+             AND currency=$2 AND amount*100=$3 RETURNING booking_id
+         )
+         UPDATE bookings SET status='confirmed' FROM verified
+         WHERE bookings.id=verified.booking_id AND bookings.status='pending'`,
+        [intent.id, intent.currency.toUpperCase(), intent.amount_received]);
+    } else if (event.type === 'payment_intent.payment_failed') {
+      await query(
+        "UPDATE payments SET status='failed' WHERE provider='stripe' AND provider_transaction_id=$1 AND status='pending'",
+        [intent.id]);
     }
 
     res.json({ received: true });
   } catch (error) {
-    console.error('Stripe webhook error:', error);
+    console.error('Stripe webhook error:', error.code || error.name);
     res.status(500).json({ error: 'Webhook processing failed' });
   }
 });
@@ -1513,15 +1509,12 @@ app.post('/api/payments/paypal/create-order', authenticateToken, paymentLimiter,
       return res.status(503).json({ error: 'PayPal is not configured' });
     }
 
-    const { bookingId, amount, currency = 'CAD' } = req.body;
-
-    if (!bookingId || !amount) {
-      return res.status(400).json({ error: 'Booking ID and amount are required' });
-    }
+    const { bookingId } = req.body;
+    if (!bookingId) return res.status(400).json({ error: 'Booking ID is required' });
 
     // Verify booking exists
     const bookingResult = await query(
-      'SELECT * FROM bookings WHERE id = $1 AND client_id = $2',
+      "SELECT * FROM bookings WHERE id=$1 AND client_id=$2 AND status IN ('pending','confirmed') AND check_out>=CURRENT_DATE",
       [bookingId, req.user.id]
     );
 
@@ -1529,8 +1522,11 @@ app.post('/api/payments/paypal/create-order', authenticateToken, paymentLimiter,
       return res.status(404).json({ error: 'Booking not found' });
     }
 
-    if (bookingResult.rows[0].charge_currency) {
-      return res.status(503).json({ error: 'El cobro en la moneda de esta reserva aún no está habilitado' });
+    const booking = bookingResult.rows[0];
+    const amount = Number(booking.total_price);
+    const currency = 'CAD';
+    if (booking.charge_currency || !Number.isFinite(amount) || amount <= 0) {
+      return res.status(409).json({ error: 'Usa el enlace privado para pagar esta reserva' });
     }
 
     const request = new paypal.orders.OrdersCreateRequest();
@@ -1560,10 +1556,21 @@ app.post('/api/payments/paypal/create-order', authenticateToken, paymentLimiter,
       status: order.result.status
     });
   } catch (error) {
-    console.error('PayPal create order error:', error);
+    console.error('PayPal create order error:', error.code || error.name);
     res.status(500).json({ error: 'Failed to create PayPal order' });
   }
 });
+
+async function findBookingPayment(transactionId, provider, user) {
+  if (typeof transactionId !== 'string' || !transactionId || transactionId.length > 255) return null;
+  const { rows: [payment] } = await query(
+    `SELECT p.* FROM payments p JOIN bookings b ON b.id=p.booking_id
+     JOIN properties listing ON listing.id=b.property_id
+     WHERE p.provider=$1 AND p.provider_transaction_id=$2
+       AND ($3='admin' OR ($3='client' AND b.client_id=$4) OR ($3='owner' AND listing.owner_id=$4))`,
+    [provider, transactionId, user.role, user.id]);
+  return payment;
+}
 
 // Capture PayPal Order
 app.post('/api/payments/paypal/capture-order', authenticateToken, paymentLimiter, async (req, res) => {
@@ -1578,22 +1585,29 @@ app.post('/api/payments/paypal/capture-order', authenticateToken, paymentLimiter
       return res.status(400).json({ error: 'Order ID is required' });
     }
 
+    const payment = await findBookingPayment(orderId, 'paypal', req.user);
+    if (!payment) return res.status(404).json({ error: 'Pago no disponible' });
+    if (payment.status === 'completed') return res.json({ status: 'completed' });
+
     const request = new paypal.orders.OrdersCaptureRequest(orderId);
     const capture = await paypalClient.execute(request);
 
-    if (capture.result.status === 'COMPLETED') {
+    const captureResult = capture.result.purchase_units?.[0]?.payments?.captures?.[0];
+    if (capture.result.status === 'COMPLETED' && captureResult?.status === 'COMPLETED' &&
+        captureResult.amount?.currency_code === payment.currency &&
+        Number(captureResult.amount.value) === Number(payment.amount)) {
       // Update payment record
       await query(
         `UPDATE payments SET status = 'completed', paid_at = CURRENT_TIMESTAMP, payment_details = $1
-         WHERE provider_transaction_id = $2`,
-        [JSON.stringify(capture.result), orderId]
+         WHERE provider_transaction_id = $2 AND provider='paypal' AND status='pending'`,
+        [JSON.stringify({ captureId: captureResult.id, status: captureResult.status }), orderId]
       );
 
       // Update booking status
-      const bookingId = capture.result.purchase_units[0]?.payments?.captures[0]?.custom_id;
+      const bookingId = payment.booking_id;
       if (bookingId) {
         await query(
-          `UPDATE bookings SET status = 'confirmed' WHERE id = $1`,
+          `UPDATE bookings SET status = 'confirmed' WHERE id = $1 AND status='pending'`,
           [bookingId]
         );
       }
@@ -1604,13 +1618,13 @@ app.post('/api/payments/paypal/capture-order', authenticateToken, paymentLimiter
       });
     } else {
       await query(
-        `UPDATE payments SET status = 'failed' WHERE provider_transaction_id = $1`,
+        `UPDATE payments SET status = 'failed' WHERE provider_transaction_id = $1 AND provider='paypal' AND status='pending'`,
         [orderId]
       );
       res.status(400).json({ error: 'Payment capture failed' });
     }
   } catch (error) {
-    console.error('PayPal capture error:', error);
+    console.error('PayPal capture error:', error.code || error.name);
     res.status(500).json({ error: 'Failed to capture PayPal order' });
   }
 });
@@ -1620,19 +1634,27 @@ app.post('/api/payments/paypal/capture-order', authenticateToken, paymentLimiter
 // Create WebPay Transaction
 app.post('/api/payments/webpay/create', authenticateToken, paymentLimiter, async (req, res) => {
   try {
-    if (!webpayConfigured) {
+    if (!webpayConfigured || guestStripe.enabled) {
       return res.status(503).json({ error: 'WebPay is not configured' });
     }
 
-    const { bookingId, amount, returnUrl } = req.body;
+    const { bookingId, returnUrl } = req.body;
 
-    if (!bookingId || !amount || !returnUrl) {
-      return res.status(400).json({ error: 'Booking ID, amount and return URL are required' });
+    if (!bookingId || !returnUrl) {
+      return res.status(400).json({ error: 'Booking ID and return URL are required' });
+    }
+
+    let callback;
+    try {
+      callback = new URL(returnUrl);
+      if (callback.origin !== new URL(process.env.FRONTEND_URL).origin || callback.username || callback.password) throw new Error();
+    } catch {
+      return res.status(400).json({ error: 'URL de retorno inválida' });
     }
 
     // Verify booking exists
     const bookingResult = await query(
-      'SELECT * FROM bookings WHERE id = $1 AND client_id = $2',
+      "SELECT * FROM bookings WHERE id=$1 AND client_id=$2 AND status IN ('pending','confirmed') AND check_out>=CURRENT_DATE",
       [bookingId, req.user.id]
     );
 
@@ -1640,11 +1662,11 @@ app.post('/api/payments/webpay/create', authenticateToken, paymentLimiter, async
       return res.status(404).json({ error: 'Booking not found' });
     }
 
-    if (bookingResult.rows[0].charge_currency) {
-      return res.status(503).json({ error: 'El cobro en la moneda de esta reserva aún no está habilitado' });
-    }
-
     const booking = bookingResult.rows[0];
+    const amount = Number(booking.total_price);
+    if (booking.charge_currency !== 'CLP' || !Number.isInteger(amount) || amount <= 0) {
+      return res.status(409).json({ error: 'Esta reserva no tiene un importe válido en CLP' });
+    }
     const buyOrder = `BOOKING-${bookingId}-${Date.now()}`;
     const sessionId = `SESSION-${req.user.id}-${Date.now()}`;
 
@@ -1653,7 +1675,7 @@ app.post('/api/payments/webpay/create', authenticateToken, paymentLimiter, async
       buyOrder,
       sessionId,
       amount,
-      returnUrl
+      callback.href
     );
 
     // Create payment record
@@ -1669,7 +1691,7 @@ app.post('/api/payments/webpay/create', authenticateToken, paymentLimiter, async
       buyOrder: buyOrder
     });
   } catch (error) {
-    console.error('WebPay create transaction error:', error);
+    console.error('WebPay create transaction error:', error.code || error.name);
     res.status(500).json({ error: 'Failed to create WebPay transaction' });
   }
 });
@@ -1687,32 +1709,22 @@ app.post('/api/payments/webpay/confirm', authenticateToken, async (req, res) => 
       return res.status(400).json({ error: 'Token is required' });
     }
 
-    // Confirm transaction
+    const payment = await findBookingPayment(token, 'webpay', req.user);
+    if (!payment) return res.status(404).json({ error: 'Pago no disponible' });
+    if (payment.status === 'completed') return res.json({ status: 'completed', amount: payment.amount });
     const confirmResponse = await WebpayPlus.Transaction.commit(token);
 
-    // Get payment record
-    const paymentResult = await query(
-      'SELECT * FROM payments WHERE provider_transaction_id = $1',
-      [token]
-    );
-
-    if (paymentResult.rows.length === 0) {
-      return res.status(404).json({ error: 'Payment not found' });
-    }
-
-    const payment = paymentResult.rows[0];
-
     // Update payment status based on response
-    if (confirmResponse.status === 'AUTHORIZED' && confirmResponse.response_code === 0) {
+    if (confirmResponse.status === 'AUTHORIZED' && confirmResponse.response_code === 0 && Number(confirmResponse.amount) === Number(payment.amount)) {
       await query(
         `UPDATE payments SET status = 'completed', paid_at = CURRENT_TIMESTAMP, payment_details = $1
-         WHERE provider_transaction_id = $2`,
-        [JSON.stringify(confirmResponse), token]
+         WHERE provider_transaction_id = $2 AND provider='webpay' AND status='pending'`,
+        [JSON.stringify({ authorizationCode: confirmResponse.authorization_code, responseCode: confirmResponse.response_code }), token]
       );
 
       // Update booking status
       await query(
-        `UPDATE bookings SET status = 'confirmed' WHERE id = $1`,
+        `UPDATE bookings SET status = 'confirmed' WHERE id = $1 AND status='pending'`,
         [payment.booking_id]
       );
 
@@ -1721,14 +1733,13 @@ app.post('/api/payments/webpay/confirm', authenticateToken, async (req, res) => 
         amount: confirmResponse.amount,
         authorizationCode: confirmResponse.authorization_code,
         paymentType: confirmResponse.payment_type_code,
-        cardNumber: confirmResponse.card_detail?.card_number,
         transactionDate: confirmResponse.transaction_date
       });
     } else {
       await query(
         `UPDATE payments SET status = 'failed', payment_details = $1
-         WHERE provider_transaction_id = $2`,
-        [JSON.stringify(confirmResponse), token]
+         WHERE provider_transaction_id = $2 AND provider='webpay' AND status='pending'`,
+        [JSON.stringify({ authorizationCode: confirmResponse.authorization_code, responseCode: confirmResponse.response_code }), token]
       );
 
       res.status(400).json({
@@ -1738,7 +1749,7 @@ app.post('/api/payments/webpay/confirm', authenticateToken, async (req, res) => 
       });
     }
   } catch (error) {
-    console.error('WebPay confirm error:', error);
+    console.error('WebPay confirm error:', error.code || error.name);
     res.status(500).json({ error: 'Failed to confirm WebPay transaction' });
   }
 });
@@ -1752,6 +1763,7 @@ app.get('/api/payments/webpay/status/:token', authenticateToken, async (req, res
 
     const { token } = req.params;
 
+    if (!await findBookingPayment(token, 'webpay', req.user)) return res.status(404).json({ error: 'Pago no disponible' });
     const statusResponse = await WebpayPlus.Transaction.status(token);
 
     res.json({
@@ -1759,7 +1771,6 @@ app.get('/api/payments/webpay/status/:token', authenticateToken, async (req, res
       amount: statusResponse.amount,
       buyOrder: statusResponse.buy_order,
       sessionId: statusResponse.session_id,
-      cardNumber: statusResponse.card_detail?.card_number,
       accountingDate: statusResponse.accounting_date,
       transactionDate: statusResponse.transaction_date,
       authorizationCode: statusResponse.authorization_code,
@@ -1769,7 +1780,7 @@ app.get('/api/payments/webpay/status/:token', authenticateToken, async (req, res
       installmentsAmount: statusResponse.installments_amount
     });
   } catch (error) {
-    console.error('WebPay status error:', error);
+    console.error('WebPay status error:', error.code || error.name);
     res.status(500).json({ error: 'Failed to get WebPay status' });
   }
 });
@@ -1787,13 +1798,16 @@ app.post('/api/payments/webpay/refund', authenticateToken, requireRole(['admin']
       return res.status(400).json({ error: 'Token and amount are required' });
     }
 
+    if (!await findBookingPayment(token, 'webpay', req.user)) return res.status(404).json({ error: 'Pago no disponible' });
     const refundResponse = await WebpayPlus.Transaction.refund(token, amount);
 
     // Update payment status
     await query(
-      `UPDATE payments SET status = 'refunded', payment_details = payment_details || $1::jsonb
-       WHERE provider_transaction_id = $2`,
-      [JSON.stringify({ refund: refundResponse }), token]
+      `UPDATE payments SET status = CASE WHEN $3='NULLIFIED' THEN 'refunded' ELSE status END,
+         payment_details = COALESCE(payment_details,'{}'::jsonb) || $1::jsonb
+       WHERE provider_transaction_id = $2 AND provider='webpay' AND status='completed'`,
+      [JSON.stringify({ refund: { type: refundResponse.type, responseCode: refundResponse.response_code, balance: refundResponse.balance } }),
+        token, refundResponse.type]
     );
 
     res.json({
@@ -1805,7 +1819,7 @@ app.post('/api/payments/webpay/refund', authenticateToken, requireRole(['admin']
       nullifiedAmount: refundResponse.nullified_amount
     });
   } catch (error) {
-    console.error('WebPay refund error:', error);
+    console.error('WebPay refund error:', error.code || error.name);
     res.status(500).json({ error: 'Failed to refund WebPay transaction' });
   }
 });
@@ -1813,22 +1827,14 @@ app.post('/api/payments/webpay/refund', authenticateToken, requireRole(['admin']
 // ==================== PAYMENT RECORDS ROUTES ====================
 
 // Get payments for a booking
-app.get('/api/bookings/:bookingId/payments', authenticateToken, async (req, res) => {
+app.get('/api/bookings/:bookingId/payments', authenticateToken, requireRole(['admin','client','owner']), async (req, res) => {
   try {
     const result = await query(
-      `SELECT p.*, b.client_id 
-       FROM payments p
-       JOIN bookings b ON p.booking_id = b.id
-       WHERE p.booking_id = $1`,
-      [req.params.bookingId]
-    );
-
-    // Check if user owns this booking or is admin
-    const booking = result.rows[0];
-    if (!booking || (booking.client_id !== req.user.id && req.user.role !== 'admin')) {
-      return res.status(403).json({ error: 'Access denied' });
-    }
-
+      `SELECT p.id,p.booking_id,p.amount,p.currency,p.provider,p.status,p.payment_method,p.paid_at,p.created_at
+       FROM payments p JOIN bookings b ON p.booking_id=b.id JOIN properties listing ON listing.id=b.property_id
+       WHERE p.booking_id=$1 AND ($2='admin' OR ($2='client' AND b.client_id=$3)
+        OR ($2='owner' AND listing.owner_id=$3))`,
+      [req.params.bookingId, req.user.role, req.user.id]);
     res.json(result.rows.map(p => ({
       id: p.id,
       bookingId: p.booking_id,

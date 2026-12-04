@@ -25,9 +25,13 @@ function validateLink(provider, rawUrl) {
       webpay: /^\/(?:portalpagodirecto\/pages\/institucion\.jsf|form-pay\/[A-Za-z0-9_-]+)\/?$/,
     };
     if (!validPath[provider].test(url.pathname)) return null;
+    if ((url.hostname === 'mpago.la' || url.pathname.startsWith('/form-pay/')) && url.search) return null;
+    if (provider === 'mercadopago' && url.hostname !== 'mpago.la' &&
+        [...url.searchParams.keys()].some(key => key !== 'pref_id')) return null;
     if (provider === 'paypal' && url.search) return null;
-    if (provider === 'webpay' && url.pathname.endsWith('institucion.jsf')) {
+    if (provider === 'webpay' && /^\/portalpagodirecto\//.test(url.pathname)) {
       if (!/^\d+$/.test(url.searchParams.get('idEstablecimiento') || '') ||
+          url.searchParams.getAll('idEstablecimiento').length !== 1 || url.searchParams.getAll('idLink').length > 1 ||
           [...url.searchParams.keys()].some(key => !['idEstablecimiento', 'idLink'].includes(key))) return null;
     }
     return url.href;
@@ -43,7 +47,7 @@ async function guestLinks(bookingId) {
       WHERE b.id=$1 AND p.owner_id=l.owner_id AND (${eligible})
         AND (CASE l.provider WHEN 'paypal' THEN 'USD' ELSE 'CLP' END)=b.charge_currency
       ORDER BY l.provider`, [bookingId]);
-  return rows;
+  return rows.filter(link => validateLink(link.provider, link.url));
 }
 
 function routes(app, authenticateToken, requireRole) {

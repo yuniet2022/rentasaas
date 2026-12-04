@@ -25,8 +25,9 @@ module.exports = function guestStripe(stripe) {
 
   async function settle(db, attempt, session) {
     if (session.payment_status === 'paid') {
-      if (session.amount_total !== attempt.amount_minor || session.currency !== attempt.currency.toLowerCase() ||
-          !session.payment_intent || session.livemode !== live) {
+      if (session.id !== attempt.session_id || session.client_reference_id !== String(attempt.booking_id) ||
+          session.amount_total !== attempt.amount_minor || session.currency !== attempt.currency.toLowerCase() ||
+          typeof session.payment_intent !== 'string' || !session.payment_intent.startsWith('pi_') || session.livemode !== live) {
         throw new Error('Stripe Checkout payment details differ from reservation');
       }
       if (live) {
