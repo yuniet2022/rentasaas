@@ -46,6 +46,10 @@ docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
   < ../../backend/migrations/owner-stripe-connect.sql
 docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
   < ../../backend/migrations/guest-stripe-checkout.sql
+docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
+  < ../../backend/migrations/guest-stripe-production.sql
+docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
+  < ../../backend/migrations/owner-whatsapp.sql
 docker compose up -d --build --wait
 ```
 
@@ -67,9 +71,14 @@ Aplica cambios de configuración con `docker compose up -d --wait api` desde `de
 
 En Meta WhatsApp Business, usa una plantilla aprobada con cuatro variables de texto en este orden: huésped, alojamiento, fecha de entrada y fecha de salida. Agrega un botón URL en la primera posición. Configura el enlace dinámico como `https://<dominio>/reserva#reserva={{1}}` y verifica que WhatsApp preserve el fragmento al abrirlo.
 
-En `.env`, configura `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_GRAPH_VERSION`, `WHATSAPP_EXTERNAL_BOOKING_TEMPLATE` y `WHATSAPP_TEMPLATE_LANGUAGE`. Aplica la configuración con `docker compose up -d --wait api`.
+Configura `WHATSAPP_GRAPH_VERSION` en el `.env` de DigitalOcean y aplica el Compose.
+Cada dueño abre **Configuración → WhatsApp Business → Conectar número** y guarda el ID
+del número emisor, token de acceso, nombre de la plantilla y código de idioma. Rentasaas
+consulta Meta para comprobar que el token tiene acceso al número antes de guardarlo cifrado.
+Los alojamientos con dueño usan exclusivamente la conexión de ese dueño. Las variables
+globales de WhatsApp se reservan para alojamientos sin dueño asignado.
 
-El dueño registra la reserva con origen Booking.com, selecciona **Cobra el alojamiento**, introduce un importe positivo, el teléfono internacional y marca que el huésped autorizó el envío. La API programa un mensaje por reserva. La plantilla debe invitar al huésped a revisar su reserva mientras el pago desde ese enlace esté deshabilitado.
+El dueño registra la reserva con origen Booking.com, selecciona **Cobra el alojamiento**, introduce un importe positivo, el teléfono internacional y marca que el huésped autorizó el envío. La API programa un mensaje por reserva. La plantilla puede invitar al huésped a consultar su reserva y, cuando esté habilitado, completar el pago en su enlace privado.
 
 Para una reserva existente, abre **Reservas → Enviar WhatsApp** y confirma el consentimiento del huésped. Pulsa **Actualizar** para consultar el estado. **Aceptado por WhatsApp** indica que Meta recibió la solicitud de envío.
 
@@ -84,7 +93,13 @@ Los datos bancarios se introducen en Stripe y Rentasaas guarda el identificador 
 Pruebas y producción usan cuentas receptoras separadas. Antes de habilitar Connect fuera de
 pruebas, confirma con Stripe que la plataforma puede incorporar dueños en sus países.
 Activa `STRIPE_GUEST_CHECKOUT_ENABLED=true` para habilitar Checkout desde el enlace privado
-de una reserva confirmada con cuenta receptora conectada. Solo se admite una clave Stripe
-de prueba. Stripe recibe el importe en la moneda registrada y Rentasaas consulta el estado
-de la sesión en segundo plano. Los pagos de prueba no cambian los pagos reales, las reservas
-ni los ingresos. La conexión por dueño para PayPal y Transbank sigue pendiente.
+de una reserva confirmada con cuenta receptora conectada. En pruebas, usa una clave de prueba.
+Los pagos de prueba se conservan separados de los ingresos y pagos reales.
+
+Para producción, conecta las cuentas de los dueños usando la clave de producción de la plataforma.
+En Stripe, configura el destino HTTPS `/api/webhooks/stripe-connect` con origen **cuentas conectadas**
+y los eventos `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+`checkout.session.expired` y `charge.refunded`. Guarda el secreto de firma en
+`STRIPE_CONNECT_WEBHOOK_SECRET`. Tras verificar el entorno del proveedor, configura
+`STRIPE_GUEST_LIVE_ENABLED=true` y aplica el Compose. Este interruptor habilita únicamente
+Checkout del enlace privado con la cuenta de cada dueño.

@@ -44,7 +44,7 @@ app.use(cors(corsOptions));
 // Body Parsing
 const jsonParser = express.json({ limit: '10mb' });
 app.use((req, res, next) => {
-  if (req.method === 'POST' && req.path === '/api/webhooks/stripe') return next();
+  if (req.method === 'POST' && ['/api/webhooks/stripe', '/api/webhooks/stripe-connect'].includes(req.path)) return next();
   return jsonParser(req, res, next);
 });
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
@@ -453,6 +453,8 @@ app.delete('/api/users/:id', authenticateToken, requireRole(['admin']), async (r
   }
 });
 
+require('./owner-whatsapp')(app, authenticateToken, requireRole, encrypt);
+
 app.put('/api/account/profile', authenticateToken, async (req, res, next) => {
   const { firstName, lastName, phone, avatar, preferredCurrency } = req.body;
   if (preferredCurrency !== undefined && (req.user.role !== 'owner' || !['USD', 'CLP'].includes(preferredCurrency))) {
@@ -738,7 +740,11 @@ app.get('/api/payment-gateways', authenticateToken, requireRole(['admin']), (_re
       ].filter(Boolean),
     },
   ];
-  res.set('Cache-Control', 'no-store').json({ paymentsEnabled: process.env.PAYMENTS_ENABLED !== 'false', providers });
+  res.set('Cache-Control', 'no-store').json({
+    paymentsEnabled: process.env.PAYMENTS_ENABLED !== 'false',
+    stripeGuestMode: guestStripe.enabled ? guestStripe.mode : null,
+    providers,
+  });
 });
 
 // Get public payment config (for frontend)
@@ -748,10 +754,17 @@ app.get('/api/config/payments', async (req, res) => {
       "SELECT key, value FROM settings WHERE key IN ('stripe_enabled', 'stripe_publishable_key', 'paypal_enabled', 'paypal_client_id', 'paypal_mode', 'webpay_enabled', 'payment_currency', 'payment_tax_rate')"
     );
     
-    const config = {
-      whatsapp_booking_enabled: bookingWhatsApp.configured(),
-      whatsapp_external_booking_enabled: bookingWhatsApp.configured('booking'),
-    };
+    const propertyId = Number(req.query.propertyId);
+    let whatsappBookingEnabled = bookingWhatsApp.configured();
+    if (Number.isInteger(propertyId) && propertyId > 0 && propertyId <= 2147483647) {
+      const { rows: [property] } = await query(
+        `SELECT p.owner_id, w.owner_id IS NOT NULL AS configured FROM properties p
+         LEFT JOIN owner_whatsapp_accounts w ON w.owner_id=p.owner_id
+         WHERE p.id=$1 AND p.is_active AND p.archived_at IS NULL`, [propertyId]);
+      whatsappBookingEnabled = Boolean(property && (property.owner_id == null
+        ? bookingWhatsApp.configured() : process.env.WHATSAPP_GRAPH_VERSION && property.configured));
+    }
+    const config = { whatsapp_booking_enabled: whatsappBookingEnabled };
     result.rows.forEach(row => {
       if (['stripe_enabled', 'paypal_enabled', 'webpay_enabled'].includes(row.key)) {
         config[row.key] = row.value === 'true';
@@ -1043,7 +1056,9 @@ app.delete('/api/properties/:id', authenticateToken, requireRole(['admin', 'owne
 const bookingPaymentStatus = `COALESCE((
   SELECT status FROM payments WHERE booking_id = b.id
   ORDER BY (status = 'completed') DESC NULLS LAST, id DESC LIMIT 1
-), 'unpaid')`;
+), (SELECT CASE WHEN state='pending' AND session_id IS NOT NULL THEN 'pending'
+                    WHEN state='expired' THEN 'cancelled' END
+    FROM guest_stripe_checkouts WHERE booking_id=b.id AND mode='live'), 'unpaid')`;
 
 const canSendBookingWhatsApp = `b.source = 'booking' AND b.payment_collector = 'lodging'
   AND b.charge_currency IS NOT NULL AND b.total_price > 0
@@ -1054,7 +1069,7 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
   try {
     const result = await query(
       `SELECT b.*, p.title as property_title, p.location as property_location, ${bookingPaymentStatus} AS payment_status,
-              stripe_test.state AS stripe_test_status, message.status AS whatsapp_status, COALESCE(${canSendBookingWhatsApp}, false) AS whatsapp_eligible,
+              stripe_test.state AS stripe_test_status, w.owner_id IS NOT NULL AS whatsapp_configured, message.status AS whatsapp_status, COALESCE(${canSendBookingWhatsApp}, false) AS whatsapp_eligible,
               CASE WHEN $1 = 'owner' THEN (
                 SELECT json_agg(json_build_object('id', paid.id, 'amount', paid.amount, 'currency', paid.currency, 'paidAt', paid.paid_at)
                                 ORDER BY paid.paid_at DESC NULLS LAST, paid.id DESC)
@@ -1062,8 +1077,9 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
               ) END AS confirmed_payments
        FROM bookings b
        JOIN properties p ON b.property_id = p.id
+       LEFT JOIN owner_whatsapp_accounts w ON w.owner_id=p.owner_id AND $1='owner'
        LEFT JOIN booking_whatsapp_messages message ON message.booking_id=b.id AND $1='owner'
-       LEFT JOIN guest_stripe_checkouts stripe_test ON stripe_test.booking_id=b.id AND $1='owner'
+       LEFT JOIN guest_stripe_checkouts stripe_test ON stripe_test.booking_id=b.id AND stripe_test.mode='test' AND $1='owner'
        WHERE $1 = 'admin'
           OR ($1 = 'client' AND b.client_id = $2)
           OR ($1 = 'owner' AND p.owner_id = $2)
@@ -1093,7 +1109,7 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
         whatsappStatus: b.whatsapp_status,
         stripeTestStatus: b.stripe_test_status,
         canSendWhatsApp: b.whatsapp_eligible,
-        whatsappConfigured: bookingWhatsApp.configured('booking'),
+        whatsappConfigured: Boolean(process.env.WHATSAPP_GRAPH_VERSION && b.whatsapp_configured),
       } : {}),
       chargeCurrency: b.charge_currency,
       paymentCollector: b.payment_collector,
@@ -1123,6 +1139,7 @@ function createGuestToken(id) {
 }
 
 const guestStripe = require('./guest-stripe')(stripe);
+app.post('/api/webhooks/stripe-connect', express.raw({ type: 'application/json', limit: '256kb' }), guestStripe.webhook);
 
 function authenticateGuestLink(req, res, next) {
   res.set('Cache-Control', 'no-store');
@@ -1171,10 +1188,11 @@ app.get('/api/guest-booking', authenticateGuestLink, async (req, res, next) => {
     if (!result.rowCount) {
       return res.status(404).json({ error: 'Reserva no disponible' });
     }
-    const [stripeTestAvailable, stripeTestStatus] = await Promise.all([
-      guestStripe.available(req.guestBookingId), guestStripe.status(req.guestBookingId),
+    const [stripeAvailable, stripeTestStatus] = await Promise.all([
+      guestStripe.available(req.guestBookingId),
+      guestStripe.mode === 'test' ? guestStripe.status(req.guestBookingId) : null,
     ]);
-    res.json({ ...result.rows[0], stripeTestAvailable, stripeTestStatus });
+    res.json({ ...result.rows[0], stripeAvailable, stripeMode: guestStripe.mode, stripeTestStatus });
   } catch (error) {
     next(error);
   }
@@ -1225,7 +1243,8 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client', 'ow
     connection = await pool.connect();
     await connection.query('BEGIN');
     const { rows: [property] } = await connection.query(
-      `SELECT title,location,guests,price_per_night,rate_currency,(CURRENT_DATE)::text AS today
+      `SELECT title,location,guests,price_per_night,rate_currency,owner_id,(CURRENT_DATE)::text AS today,
+              EXISTS (SELECT 1 FROM owner_whatsapp_accounts w WHERE w.owner_id=properties.owner_id) AS whatsapp_configured
        FROM properties WHERE id=$1 AND archived_at IS NULL
          AND ($2::boolean OR is_active) AND ($3 <> 'owner' OR owner_id=$4) FOR UPDATE`,
       [propertyId, manual, req.user.role, req.user.id]
@@ -1265,10 +1284,12 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client', 'ow
         guestEmail?.trim(), guestPhone?.trim(), specialRequests, source, manual ? 'confirmed' : 'pending',
         source === 'booking' ? externalId : null, chargeCurrency, paymentCollector]
     );
-    const whatsappQueued = Boolean(whatsappRecipient && bookingWhatsApp.configured(source) && checkOut >= property.today);
+    const whatsappConfigured = property.owner_id == null ? bookingWhatsApp.configured(source)
+      : Boolean(process.env.WHATSAPP_GRAPH_VERSION && property.whatsapp_configured);
+    const whatsappQueued = Boolean(whatsappRecipient && whatsappConfigured && checkOut >= property.today);
     if (whatsappQueued) {
-      await connection.query('INSERT INTO booking_whatsapp_messages (booking_id, recipient) VALUES ($1,$2)',
-        [booking.id, whatsappRecipient]);
+      await connection.query('INSERT INTO booking_whatsapp_messages (booking_id, recipient, sender_owner_id) VALUES ($1,$2,$3)',
+        [booking.id, whatsappRecipient, property.owner_id]);
     }
     await connection.query('COMMIT');
     res.status(201).json({
@@ -1278,7 +1299,7 @@ app.post('/api/bookings', authenticateToken, requireRole(['admin', 'client', 'ow
       chargeCurrency: booking.charge_currency, paymentCollector: booking.payment_collector,
       ...(req.user.role === 'owner' ? {
         canSendWhatsApp: source === 'booking' && paymentCollector === 'lodging' && totalPrice > 0 && checkOut >= property.today,
-        whatsappConfigured: bookingWhatsApp.configured('booking'),
+        whatsappConfigured,
         whatsappStatus: whatsappQueued ? 'pending' : null,
       } : {}),
       guestName: booking.guest_name, guestEmail: booking.guest_email, guestPhone: booking.guest_phone,
@@ -1299,7 +1320,7 @@ app.post('/api/bookings/:id/whatsapp', authenticateToken, requireRole(['owner'])
   }
   try {
     const { rows: [booking] } = await query(
-      `SELECT b.guest_phone, COALESCE(${canSendBookingWhatsApp}, false) AS eligible
+      `SELECT b.guest_phone, EXISTS (SELECT 1 FROM owner_whatsapp_accounts w WHERE w.owner_id=p.owner_id) AS configured, COALESCE(${canSendBookingWhatsApp}, false) AS eligible
        FROM bookings b JOIN properties p ON p.id=b.property_id WHERE b.id=$1 AND p.owner_id=$2`,
       [id, req.user.id]
     );
@@ -1308,16 +1329,16 @@ app.post('/api/bookings/:id/whatsapp', authenticateToken, requireRole(['owner'])
 
     const recipient = bookingWhatsApp.recipient(booking.guest_phone);
     if (!recipient) return res.status(400).json({ error: 'La reserva necesita un teléfono con + y código de país' });
-    if (!bookingWhatsApp.configured('booking')) {
+    if (!process.env.WHATSAPP_GRAPH_VERSION || !booking.configured) {
       return res.status(503).json({ error: 'El envío desde Rentasaas requiere configurar WhatsApp Business' });
     }
 
     const queued = await query(
-      `INSERT INTO booking_whatsapp_messages (booking_id, recipient)
-       SELECT b.id, $3 FROM bookings b JOIN properties p ON p.id=b.property_id
+      `INSERT INTO booking_whatsapp_messages (booking_id, recipient, sender_owner_id)
+       SELECT b.id, $3, p.owner_id FROM bookings b JOIN properties p ON p.id=b.property_id
        WHERE b.id=$1 AND p.owner_id=$2 AND b.guest_phone=$4 AND (${canSendBookingWhatsApp})
        ON CONFLICT (booking_id) DO UPDATE
-       SET recipient=EXCLUDED.recipient, status='pending', attempts=0, next_attempt_at=now(), provider_message_id=NULL
+       SET recipient=EXCLUDED.recipient, sender_owner_id=EXCLUDED.sender_owner_id, status='pending', attempts=0, next_attempt_at=now(), provider_message_id=NULL
        WHERE booking_whatsapp_messages.status='failed'
        RETURNING status`,
       [id, req.user.id, recipient, booking.guest_phone]
@@ -1930,8 +1951,11 @@ app.get('/api/ready', async (_req, res) => {
          AND to_regclass('payments') IS NOT NULL
          AND to_regclass('settings') IS NOT NULL
          AND to_regclass('booking_whatsapp_messages') IS NOT NULL
+         AND to_regclass('owner_whatsapp_accounts') IS NOT NULL
          AND to_regclass('owner_stripe_accounts') IS NOT NULL
          AND to_regclass('guest_stripe_checkouts') IS NOT NULL
+         AND (SELECT count(*)=2 FROM information_schema.columns WHERE table_schema=current_schema()
+           AND table_name='guest_stripe_checkouts' AND column_name IN ('mode','payment_intent_id'))
        AND (SELECT count(*)=4 FROM information_schema.columns
             WHERE table_schema = current_schema() AND table_name='users'
               AND column_name IN ('session_version','owner_approval_pending','deleted_at','preferred_currency'))
@@ -2305,7 +2329,7 @@ app.use((err, req, res, next) => {
 // ==================== START SERVER ====================
 
 app.listen(PORT, process.env.HOST || '0.0.0.0', () => {
-  bookingWhatsApp.start(createGuestToken);
+  bookingWhatsApp.start(createGuestToken, decrypt);
   console.log(`🚀 Lifty Life Server running on port ${PORT}`);
   console.log(`📡 API available at http://localhost:${PORT}/api`);
   console.log(`🔒 Security: Rate limiting enabled`);

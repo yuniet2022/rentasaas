@@ -43,7 +43,8 @@ export interface GuestBooking {
   chargeCurrency: ChargeCurrency | null;
   paymentCollector: PaymentCollector | null;
   paymentStatus: string;
-  stripeTestAvailable: boolean;
+  stripeAvailable: boolean;
+  stripeMode: 'test' | 'live';
   stripeTestStatus: StripeTestStatus | null;
 }
 
@@ -80,7 +81,23 @@ export interface StripeConnection {
   state: 'unavailable' | 'disconnected' | 'incomplete' | 'review' | 'verified';
 }
 
+export interface OwnerWhatsAppAccount {
+  phoneNumberId: string;
+  displayPhone: string;
+  templateName: string;
+  language: string;
+}
+
+interface OwnerWhatsAppSettings {
+  account: OwnerWhatsAppAccount | null;
+  available: boolean;
+}
+
 export const authAPI = {
+  getWhatsAppConnection: (): Promise<OwnerWhatsAppSettings> => fetchAPI('/account/whatsapp'),
+  saveWhatsAppConnection: (data: Omit<OwnerWhatsAppAccount, 'displayPhone'> & { accessToken: string }): Promise<OwnerWhatsAppSettings> =>
+    fetchAPI('/account/whatsapp', { method: 'PUT', body: JSON.stringify(data) }),
+
   getStripeConnection: (): Promise<StripeConnection> => fetchAPI('/account/stripe'),
 
   startStripeOnboarding: (): Promise<{ url: string }> =>
@@ -295,6 +312,7 @@ export const statsAPI = {
 
 interface GatewaySetupStatus {
   paymentsEnabled: boolean;
+  stripeGuestMode: 'test' | 'live' | null;
   providers: Array<{ id: string; mode: 'test' | 'live'; missing: string[] }>;
 }
 
@@ -381,7 +399,7 @@ export const calendarAPI = {
 // ==================== CONFIG API (Public) ====================
 
 export const configAPI = {
-  getPaymentConfig: () => fetchAPI('/config/payments'),
+  getPaymentConfig: (propertyId?: string) => fetchAPI(propertyId ? `/config/payments?propertyId=${encodeURIComponent(propertyId)}` : '/config/payments'),
 };
 
 // ==================== TENANT API (Public) ====================

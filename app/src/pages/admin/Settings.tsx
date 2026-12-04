@@ -150,7 +150,10 @@ export default function SettingsManagement() {
               Actualizar estado
             </Button>
             {gatewayStatus === 'error' && <span role="alert">No se pudo consultar el estado de las pasarelas.</span>}
-            {gatewayStatus === 'ready' && !gatewaySetup?.paymentsEnabled && <Badge variant="secondary">Cobros deshabilitados</Badge>}
+            {gatewayStatus === 'ready' && gatewaySetup?.stripeGuestMode && (
+              <Badge variant="secondary">Enlaces de reserva · Stripe {gatewaySetup.stripeGuestMode === 'live' ? 'producción' : 'pruebas'}</Badge>
+            )}
+            {gatewayStatus === 'ready' && !gatewaySetup?.paymentsEnabled && !gatewaySetup?.stripeGuestMode && <Badge variant="secondary">Cobros deshabilitados</Badge>}
           </div>
           <p className="text-sm text-gray-600">
             En DigitalOcean, agrega las credenciales en deploy/docker/.env y vuelve a crear el contenedor de la API.

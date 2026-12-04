@@ -5,6 +5,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { authAPI } from '@/services/api';
 import { navigateTo } from '@/navigation';
 import type { ChargeCurrency } from '@/types/user';
+import OwnerWhatsAppSettings from '@/pages/owner/OwnerWhatsAppSettings';
 import OwnerPayoutSettings from '@/pages/owner/OwnerPayoutSettings';
 import { toast } from 'sonner';
 
@@ -89,7 +90,7 @@ export default function AccountSettings() {
           <Button disabled={busy}>Guardar perfil</Button>
         </form>
       )}
-      {user?.role === 'owner' && !user.mustChangePassword && <OwnerPayoutSettings />}
+      {user?.role === 'owner' && !user.mustChangePassword && <><OwnerPayoutSettings /><OwnerWhatsAppSettings /></>}
       <form onSubmit={changePassword} className="space-y-4 rounded-xl border bg-white p-5">
         <h2 className="text-lg font-semibold">{user?.mustChangePassword ? 'Cambia tu contraseña temporal' : 'Cambiar contraseña'}</h2>
         <label className="block text-sm">Contraseña actual<Input type="password" autoComplete="current-password" required value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} /></label>

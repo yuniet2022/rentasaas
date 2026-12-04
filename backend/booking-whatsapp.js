@@ -21,8 +21,8 @@ function recipient(phone) {
   return /^\+[1-9]\d{7,14}$/.test(formatted) ? formatted.slice(1) : null;
 }
 
-function start(createGuestToken) {
-  if (!configured() && !configured('booking')) return;
+function start(createGuestToken, decrypt) {
+  if (!process.env.WHATSAPP_GRAPH_VERSION) return;
   let running = false;
 
   async function dispatch() {
@@ -35,10 +35,14 @@ function start(createGuestToken) {
         WITH candidate AS (
           SELECT m.booking_id FROM booking_whatsapp_messages m
           JOIN bookings b ON b.id = m.booking_id
+          JOIN properties p ON p.id = b.property_id
+          LEFT JOIN owner_whatsapp_accounts w ON w.owner_id = p.owner_id
           WHERE m.status = 'pending' AND m.next_attempt_at <= now()
-            AND ((b.source = 'booking' AND $1::boolean AND b.payment_collector = 'lodging'
-                  AND b.charge_currency IS NOT NULL AND b.total_price > 0)
-              OR (b.source IS DISTINCT FROM 'booking' AND $2::boolean))
+            AND m.sender_owner_id IS NOT DISTINCT FROM p.owner_id
+            AND ((p.owner_id IS NOT NULL AND w.owner_id IS NOT NULL)
+              OR (p.owner_id IS NULL AND (CASE WHEN b.source='booking' THEN $1::boolean ELSE $2::boolean END)))
+            AND (b.source IS DISTINCT FROM 'booking' OR
+              (b.payment_collector='lodging' AND b.charge_currency IS NOT NULL AND b.total_price > 0))
             AND b.status IN ('pending', 'confirmed') AND b.check_out >= CURRENT_DATE
           ORDER BY m.next_attempt_at, m.booking_id
           LIMIT 1 FOR UPDATE OF m SKIP LOCKED
@@ -48,24 +52,30 @@ function start(createGuestToken) {
               next_attempt_at = now() + interval '2 minutes'
           FROM candidate WHERE m.booking_id = candidate.booking_id RETURNING m.*
         )
-        SELECT claimed.*, b.source, b.guest_name, p.title,
+        SELECT claimed.*, b.source, b.guest_name, p.title, w.phone_number_id,
+               w.access_token_encrypted, w.template_name, w.template_language,
                to_char(b.check_in, 'DD/MM/YYYY') AS check_in,
                to_char(b.check_out, 'DD/MM/YYYY') AS check_out
         FROM claimed JOIN bookings b ON b.id = claimed.booking_id
-        JOIN properties p ON p.id = b.property_id`, [configured('booking'), configured()]);
+        JOIN properties p ON p.id = b.property_id
+        LEFT JOIN owner_whatsapp_accounts w ON w.owner_id=claimed.sender_owner_id`, [configured('booking'), configured()]);
       if (!message) return;
 
       let status = 'unknown';
       let providerId = null;
       try {
+        const ownSender = message.sender_owner_id != null;
+        const phone = ownSender ? message.phone_number_id : process.env.WHATSAPP_PHONE_NUMBER_ID;
+        const token = ownSender ? decrypt(message.access_token_encrypted) : process.env.WHATSAPP_ACCESS_TOKEN;
+        if (!phone || !token) throw new Error('WhatsApp sender unavailable');
         const url = new URL('https://graph.facebook.com');
-        url.pathname = `/${process.env.WHATSAPP_GRAPH_VERSION}/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`;
+        url.pathname = `/${process.env.WHATSAPP_GRAPH_VERSION}/${phone}/messages`;
         const values = [message.guest_name || 'Huésped', message.title, message.check_in, message.check_out];
         const response = await fetch(url, {
           method: 'POST',
           signal: AbortSignal.timeout(10000),
           headers: {
-            Authorization: `Bearer ${process.env.WHATSAPP_ACCESS_TOKEN}`,
+            Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
@@ -73,8 +83,8 @@ function start(createGuestToken) {
             to: message.recipient,
             type: 'template',
             template: {
-              name: templateFor(message.source),
-              language: { code: process.env.WHATSAPP_TEMPLATE_LANGUAGE || 'es' },
+              name: ownSender ? message.template_name : templateFor(message.source),
+              language: { code: ownSender ? message.template_language : process.env.WHATSAPP_TEMPLATE_LANGUAGE || 'es' },
               components: [
                 { type: 'body', parameters: values.map((text) => ({ type: 'text', text: text.replace(/\s+/g, ' ').trim() })) },
                 { type: 'button', sub_type: 'url', index: '0',

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/AuthContext';
 import { useData } from '@/contexts/DataContext';
-import { configAPI } from '@/services/api';
+import { authAPI, configAPI } from '@/services/api';
 import type { ChargeCurrency, PaymentCollector, Property } from '@/types/user';
 import { toast } from 'sonner';
 
@@ -38,11 +38,15 @@ export default function ReservationForm({
 
   useEffect(() => {
     let active = true;
-    configAPI.getPaymentConfig().then(config => {
-      if (active) setWhatsappEnabled(config[manual ? 'whatsapp_external_booking_enabled' : 'whatsapp_booking_enabled'] === true);
+    setWhatsappEnabled(false);
+    const load = manual ? authAPI.getWhatsAppConnection().then(data => data.available && Boolean(data.account))
+      : propertyId ? configAPI.getPaymentConfig(propertyId).then(config => config.whatsapp_booking_enabled === true)
+      : Promise.resolve(false);
+    load.then(enabled => {
+      if (active) setWhatsappEnabled(enabled);
     }).catch(() => {});
     return () => { active = false; };
-  }, [manual]);
+  }, [manual, propertyId]);
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

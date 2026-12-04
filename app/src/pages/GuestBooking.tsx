@@ -73,11 +73,11 @@ export default function GuestBookingPage() {
           <dt>Estado del pago</dt><dd aria-live="polite">{paymentStatusLabels[booking.paymentStatus] || 'Por verificar'}</dd>
         </dl>
       )}
-      {booking?.stripeTestAvailable && (
+      {booking?.stripeAvailable && (
         <div className="mt-6 space-y-2">
-          <p className="text-sm text-gray-700">Modo de prueba de Stripe. Usa solo tarjetas de prueba.</p>
+          {booking.stripeMode === 'test' && <p className="text-sm text-gray-700">Modo de prueba de Stripe. Usa solo tarjetas de prueba.</p>}
           <Button disabled={startingPayment || loading} onClick={() => void pay()}>
-            {startingPayment ? 'Abriendo Stripe…' : 'Abrir pago de prueba'}
+            {startingPayment ? 'Abriendo Stripe…' : booking.stripeMode === 'test' ? 'Abrir pago de prueba' : 'Pagar con Stripe'}
           </Button>
         </div>
       )}
