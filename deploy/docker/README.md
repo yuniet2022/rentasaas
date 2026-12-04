@@ -42,6 +42,8 @@ docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
   < ../../backend/migrations/property-rate-currency.sql
 docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
   < ../../backend/migrations/owner-currency.sql
+docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
+  < ../../backend/migrations/owner-stripe-connect.sql
 docker compose up -d --build --wait
 ```
 
@@ -68,3 +70,16 @@ En `.env`, configura `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATS
 El dueño registra la reserva con origen Booking.com, selecciona **Cobra el alojamiento**, introduce un importe positivo, el teléfono internacional y marca que el huésped autorizó el envío. La API programa un mensaje por reserva. La plantilla debe invitar al huésped a revisar su reserva mientras el pago desde ese enlace esté deshabilitado.
 
 Para una reserva existente, abre **Reservas → Enviar WhatsApp** y confirma el consentimiento del huésped. Pulsa **Actualizar** para consultar el estado. **Aceptado por WhatsApp** indica que Meta recibió la solicitud de envío.
+
+
+### Conectar cuentas receptoras de los dueños en Stripe
+
+Habilita Connect en la cuenta de plataforma de Stripe. En el entorno de pruebas, configura
+`STRIPE_SECRET_KEY` con la clave de prueba de esa cuenta y `STRIPE_CONNECT_ENABLED=true` en
+`deploy/docker/.env`. El dominio público de Rentasaas debe estar configurado en el despliegue.
+Cada dueño abre **Configuración → Cobros → Conectar Stripe** y completa los datos en Stripe.
+Los datos bancarios se introducen en Stripe y Rentasaas guarda el identificador de la cuenta.
+Pruebas y producción usan cuentas receptoras separadas. Antes de habilitar Connect fuera de
+pruebas, confirma con Stripe que la plataforma puede incorporar dueños en sus países.
+Esta configuración verifica cuentas receptoras. El cobro con esas cuentas desde un enlace
+de reserva y la conexión por dueño para PayPal y Transbank siguen pendientes.

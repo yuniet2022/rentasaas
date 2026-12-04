@@ -21,6 +21,7 @@ async function initialize() {
   const chargeDetailsSchema = await fs.readFile(path.join(__dirname, 'migrations/booking-charge-details.sql'), 'utf8');
   const rateCurrencySchema = await fs.readFile(path.join(__dirname, 'migrations/property-rate-currency.sql'), 'utf8');
   const ownerCurrencySchema = await fs.readFile(path.join(__dirname, 'migrations/owner-currency.sql'), 'utf8');
+  const ownerStripeSchema = await fs.readFile(path.join(__dirname, 'migrations/owner-stripe-connect.sql'), 'utf8');
   const passwordHash = await bcrypt.hash(password, 12);
   const client = await pool.connect();
   try {
@@ -33,6 +34,7 @@ async function initialize() {
     await client.query(chargeDetailsSchema);
     await client.query(rateCurrencySchema);
     await client.query(ownerCurrencySchema);
+    await client.query(ownerStripeSchema);
     await client.query(
       'INSERT INTO users (first_name, last_name, email, password, role) VALUES ($1, $2, $3, $4, $5)',
       ['Admin', 'LiftyLife', email, passwordHash, 'admin']

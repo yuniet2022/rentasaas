@@ -70,7 +70,17 @@ export const teamAPI = {
 
 // ==================== AUTH API ====================
 
+export interface StripeConnection {
+  mode?: 'test' | 'live';
+  state: 'unavailable' | 'disconnected' | 'incomplete' | 'review' | 'verified';
+}
+
 export const authAPI = {
+  getStripeConnection: (): Promise<StripeConnection> => fetchAPI('/account/stripe'),
+
+  startStripeOnboarding: (): Promise<{ url: string }> =>
+    fetchAPI('/account/stripe/onboarding', { method: 'POST' }),
+
   managedProperties: () => fetchAPI('/account/properties'),
   updateProfile: (data: { firstName: string; lastName: string; phone: string; avatar?: string | null; preferredCurrency?: ChargeCurrency }) =>
     fetchAPI('/account/profile', { method: 'PUT', body: JSON.stringify(data) }),

@@ -140,6 +140,8 @@ try {
   console.log('Stripe not configured');
 }
 
+require('./owner-stripe')(app, authenticateToken, requireRole, stripe);
+
 // ==================== PAYPAL SETUP ====================
 const paypal = require('@paypal/checkout-server-sdk');
 let paypalEnvironment;
@@ -1906,6 +1908,7 @@ app.get('/api/ready', async (_req, res) => {
          AND to_regclass('payments') IS NOT NULL
          AND to_regclass('settings') IS NOT NULL
          AND to_regclass('booking_whatsapp_messages') IS NOT NULL
+         AND to_regclass('owner_stripe_accounts') IS NOT NULL
        AND (SELECT count(*)=4 FROM information_schema.columns
             WHERE table_schema = current_schema() AND table_name='users'
               AND column_name IN ('session_version','owner_approval_pending','deleted_at','preferred_currency'))
