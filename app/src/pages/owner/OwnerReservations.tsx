@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import ReservationForm from '@/components/ReservationForm';
 import { Button } from '@/components/ui/button';
-import { formatChargeAmount, paymentStatusLabels, type Booking } from '@/types/user';
+import { formatChargeAmount, paymentStatusLabels, stripeTestLabels, type Booking } from '@/types/user';
 import { useData } from '@/contexts/DataContext';
 import { bookingsAPI } from '@/services/api';
 import { toast } from 'sonner';
@@ -97,6 +97,7 @@ export default function OwnerReservations() {
             Cobro: {booking.paymentCollector === 'lodging' ? 'A cargo del alojamiento' : booking.paymentCollector === 'booking' ? 'A cargo de Booking.com' : 'Por verificar'}
           </p>}
           <p className="text-sm text-gray-600">Pago: {paymentStatusLabels[booking.paymentStatus || 'unpaid']}</p>
+          {booking.stripeTestStatus && <p className="text-sm text-gray-600">Prueba de Stripe · {stripeTestLabels[booking.stripeTestStatus]}</p>}
           {booking.guestPhone && <p className="text-sm text-gray-600">{booking.guestPhone}</p>}
           {(booking.canSendWhatsApp || booking.whatsappStatus) && (
             <div className="flex flex-wrap items-center gap-2 border-t pt-2 text-sm">

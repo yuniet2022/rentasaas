@@ -1054,7 +1054,7 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
   try {
     const result = await query(
       `SELECT b.*, p.title as property_title, p.location as property_location, ${bookingPaymentStatus} AS payment_status,
-              message.status AS whatsapp_status, COALESCE(${canSendBookingWhatsApp}, false) AS whatsapp_eligible,
+              stripe_test.state AS stripe_test_status, message.status AS whatsapp_status, COALESCE(${canSendBookingWhatsApp}, false) AS whatsapp_eligible,
               CASE WHEN $1 = 'owner' THEN (
                 SELECT json_agg(json_build_object('id', paid.id, 'amount', paid.amount, 'currency', paid.currency, 'paidAt', paid.paid_at)
                                 ORDER BY paid.paid_at DESC NULLS LAST, paid.id DESC)
@@ -1063,6 +1063,7 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
        FROM bookings b
        JOIN properties p ON b.property_id = p.id
        LEFT JOIN booking_whatsapp_messages message ON message.booking_id=b.id AND $1='owner'
+       LEFT JOIN guest_stripe_checkouts stripe_test ON stripe_test.booking_id=b.id AND $1='owner'
        WHERE $1 = 'admin'
           OR ($1 = 'client' AND b.client_id = $2)
           OR ($1 = 'owner' AND p.owner_id = $2)
@@ -1090,6 +1091,7 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
       ...(req.user.role === 'owner' ? {
         confirmedPayments: b.confirmed_payments ?? [],
         whatsappStatus: b.whatsapp_status,
+        stripeTestStatus: b.stripe_test_status,
         canSendWhatsApp: b.whatsapp_eligible,
         whatsappConfigured: bookingWhatsApp.configured('booking'),
       } : {}),
@@ -1120,23 +1122,40 @@ function createGuestToken(id) {
   });
 }
 
-app.get('/api/guest-booking', async (req, res, next) => {
+const guestStripe = require('./guest-stripe')(stripe);
+
+function authenticateGuestLink(req, res, next) {
   res.set('Cache-Control', 'no-store');
   const authorization = req.get('authorization') || '';
-  let bookingId;
   try {
-    if (!authorization.startsWith('Bearer ')) {
-      throw new Error('Missing guest token');
-    }
+    if (!authorization.startsWith('Bearer ')) throw new Error('Missing guest token');
     const token = jwt.verify(authorization.slice(7), guestLinkKey, {
       audience: guestLinkAudience,
       algorithms: ['HS256'],
     });
-    bookingId = token.sub;
+    if (!/^[1-9]\d{0,9}$/.test(token.sub) || Number(token.sub) > 2147483647) throw new Error('Invalid booking');
+    req.guestBookingId = token.sub;
   } catch {
     return res.status(401).json({ error: 'El enlace no es válido o ha vencido' });
   }
+  next();
+}
 
+app.post('/api/guest-booking/stripe', authenticateGuestLink, paymentLimiter, async (req, res, next) => {
+  try {
+    const result = await guestStripe.open(req.guestBookingId);
+    if (result.error) return res.status(result.code).json({ error: result.error });
+    return res.json({ url: result.url });
+  } catch (error) {
+    if (typeof error.type === 'string' && error.type.startsWith('Stripe')) {
+      console.warn('Stripe guest checkout:', error.code || error.type);
+      return res.status(502).json({ error: 'Stripe no pudo abrir el pago. Inténtalo de nuevo.' });
+    }
+    next(error);
+  }
+});
+
+app.get('/api/guest-booking', authenticateGuestLink, async (req, res, next) => {
   try {
     const result = await query(
       `SELECT b.guest_name AS "guestName", b.guest_phone AS "guestPhone",
@@ -1147,12 +1166,15 @@ app.get('/api/guest-booking', async (req, res, next) => {
               ${bookingPaymentStatus} AS "paymentStatus"
        FROM bookings b JOIN properties p ON p.id = b.property_id
        WHERE b.id = $1 AND b.check_out >= CURRENT_DATE`,
-      [bookingId]
+      [req.guestBookingId]
     );
     if (!result.rowCount) {
       return res.status(404).json({ error: 'Reserva no disponible' });
     }
-    res.json(result.rows[0]);
+    const [stripeTestAvailable, stripeTestStatus] = await Promise.all([
+      guestStripe.available(req.guestBookingId), guestStripe.status(req.guestBookingId),
+    ]);
+    res.json({ ...result.rows[0], stripeTestAvailable, stripeTestStatus });
   } catch (error) {
     next(error);
   }
@@ -1909,6 +1931,7 @@ app.get('/api/ready', async (_req, res) => {
          AND to_regclass('settings') IS NOT NULL
          AND to_regclass('booking_whatsapp_messages') IS NOT NULL
          AND to_regclass('owner_stripe_accounts') IS NOT NULL
+         AND to_regclass('guest_stripe_checkouts') IS NOT NULL
        AND (SELECT count(*)=4 FROM information_schema.columns
             WHERE table_schema = current_schema() AND table_name='users'
               AND column_name IN ('session_version','owner_approval_pending','deleted_at','preferred_currency'))

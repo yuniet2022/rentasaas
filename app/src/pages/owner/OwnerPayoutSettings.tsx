@@ -58,7 +58,7 @@ export default function OwnerPayoutSettings() {
         </Button>}
         <Button variant="outline" disabled={loading || connecting} onClick={() => void refresh()}>Actualizar estado</Button>
       </div>
-      <p className="text-sm text-gray-600">Los cobros desde los enlaces de reserva aún no están disponibles.</p>
+      <p className="text-sm text-gray-600">Rentasaas admite cobros de prueba desde el enlace privado. Los cobros reales siguen deshabilitados.</p>
     </section>
   );
 }

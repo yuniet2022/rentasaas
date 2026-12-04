@@ -44,6 +44,8 @@ docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
   < ../../backend/migrations/owner-currency.sql
 docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
   < ../../backend/migrations/owner-stripe-connect.sql
+docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
+  < ../../backend/migrations/guest-stripe-checkout.sql
 docker compose up -d --build --wait
 ```
 
@@ -81,5 +83,8 @@ Cada dueño abre **Configuración → Cobros → Conectar Stripe** y completa lo
 Los datos bancarios se introducen en Stripe y Rentasaas guarda el identificador de la cuenta.
 Pruebas y producción usan cuentas receptoras separadas. Antes de habilitar Connect fuera de
 pruebas, confirma con Stripe que la plataforma puede incorporar dueños en sus países.
-Esta configuración verifica cuentas receptoras. El cobro con esas cuentas desde un enlace
-de reserva y la conexión por dueño para PayPal y Transbank siguen pendientes.
+Activa `STRIPE_GUEST_CHECKOUT_ENABLED=true` para habilitar Checkout desde el enlace privado
+de una reserva confirmada con cuenta receptora conectada. Solo se admite una clave Stripe
+de prueba. Stripe recibe el importe en la moneda registrada y Rentasaas consulta el estado
+de la sesión en segundo plano. Los pagos de prueba no cambian los pagos reales, las reservas
+ni los ingresos. La conexión por dueño para PayPal y Transbank sigue pendiente.

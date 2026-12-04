@@ -66,6 +66,14 @@ export interface BookingInput {
   manual?: boolean;
 }
 
+export const stripeTestLabels = {
+  pending: 'Verificación pendiente',
+  expired: 'Sesión vencida',
+  paid: 'Pago de prueba confirmado',
+};
+
+export type StripeTestStatus = keyof typeof stripeTestLabels;
+
 export type BookingWhatsAppStatus = 'pending' | 'sending' | 'accepted' | 'failed' | 'unknown';
 
 export interface Booking {
@@ -84,6 +92,7 @@ export interface Booking {
   externalId?: string;
   paymentStatus?: string;
   whatsappStatus?: BookingWhatsAppStatus | null;
+  stripeTestStatus?: StripeTestStatus | null;
   whatsappConfigured?: boolean;
   canSendWhatsApp?: boolean;
   confirmedPayments?: { id: number; amount: number | string; currency: string | null; paidAt: string | null }[];

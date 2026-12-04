@@ -1,4 +1,4 @@
-import type { BookingInput, ChargeCurrency, PaymentCollector } from '@/types/user';
+import type { BookingInput, ChargeCurrency, PaymentCollector, StripeTestStatus } from '@/types/user';
 // API Service for Lifty Life Backend
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
@@ -43,9 +43,14 @@ export interface GuestBooking {
   chargeCurrency: ChargeCurrency | null;
   paymentCollector: PaymentCollector | null;
   paymentStatus: string;
+  stripeTestAvailable: boolean;
+  stripeTestStatus: StripeTestStatus | null;
 }
 
 export const guestBookingAPI = {
+  startStripe: (token: string): Promise<{ url: string }> =>
+    fetchAPI('/guest-booking/stripe', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }),
+
   get: (token: string): Promise<GuestBooking> =>
     fetchAPI('/guest-booking', { headers: { Authorization: `Bearer ${token}` } }),
 };

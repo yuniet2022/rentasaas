@@ -1,13 +1,37 @@
 import { useCallback, useEffect, useState } from 'react';
-import { formatChargeAmount, paymentStatusLabels } from '@/types/user';
+import { formatChargeAmount, paymentStatusLabels, stripeTestLabels } from '@/types/user';
 import { Button } from '@/components/ui/button';
 import { guestBookingAPI, type GuestBooking } from '@/services/api';
+
+const stripeReturnKey = 'rentasaas-stripe-guest-return';
 
 export default function GuestBookingPage() {
   const [booking, setBooking] = useState<GuestBooking | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const token = new URLSearchParams(window.location.hash.slice(1)).get('reserva');
+  const [startingPayment, setStartingPayment] = useState(false);
+  const [token] = useState(() => new URLSearchParams(window.location.hash.slice(1)).get('reserva')
+    || sessionStorage.getItem(stripeReturnKey));
+
+  useEffect(() => {
+    if (!token || !sessionStorage.getItem(stripeReturnKey)) return;
+    if (!window.location.hash) window.history.replaceState(null, '', `/reserva#reserva=${encodeURIComponent(token)}`);
+    sessionStorage.removeItem(stripeReturnKey);
+  }, [token]);
+
+  async function pay() {
+    if (!token || startingPayment) return;
+    setStartingPayment(true);
+    setError('');
+    try {
+      const { url } = await guestBookingAPI.startStripe(token);
+      sessionStorage.setItem(stripeReturnKey, token);
+      window.location.assign(url);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'No se pudo abrir Stripe');
+      setStartingPayment(false);
+    }
+  }
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -43,8 +67,19 @@ export default function GuestBookingPage() {
             <><dt>Importe de la reserva</dt><dd>{formatChargeAmount(booking.totalPrice, booking.chargeCurrency)}</dd></>
           )}
           {booking.paymentCollector === 'booking' && <><dt>Cobro</dt><dd>A cargo de Booking.com</dd></>}
+          {booking.stripeTestStatus && (
+            <><dt>Prueba de Stripe</dt><dd aria-live="polite">{stripeTestLabels[booking.stripeTestStatus]}</dd></>
+          )}
           <dt>Estado del pago</dt><dd aria-live="polite">{paymentStatusLabels[booking.paymentStatus] || 'Por verificar'}</dd>
         </dl>
+      )}
+      {booking?.stripeTestAvailable && (
+        <div className="mt-6 space-y-2">
+          <p className="text-sm text-gray-700">Modo de prueba de Stripe. Usa solo tarjetas de prueba.</p>
+          <Button disabled={startingPayment || loading} onClick={() => void pay()}>
+            {startingPayment ? 'Abriendo Stripe…' : 'Abrir pago de prueba'}
+          </Button>
+        </div>
       )}
       {token && (
         <Button className="mt-6" variant="outline" disabled={loading} onClick={() => void refresh()}>
