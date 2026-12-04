@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { formatChargeAmount, paymentStatusLabels, stripeTestLabels } from '@/types/user';
+import { formatChargeAmount, paymentStatusLabels, stripeTestLabels, externalPaymentNames } from '@/types/user';
 import { Button } from '@/components/ui/button';
 import { guestBookingAPI, type GuestBooking } from '@/services/api';
 
@@ -80,6 +80,18 @@ export default function GuestBookingPage() {
             {startingPayment ? 'Abriendo Stripe…' : booking.stripeMode === 'test' ? 'Abrir pago de prueba' : 'Pagar con Stripe'}
           </Button>
         </div>
+      )}
+      {!!booking?.externalPaymentLinks?.length && (
+        <section className="mt-6 space-y-3" aria-label="Otros métodos de pago">
+          <p className="text-sm text-gray-700">Elige un solo método para pagar. Para estos enlaces externos, el alojamiento verifica el pago en su cuenta.</p>
+          <div className="flex flex-wrap gap-2">
+            {booking.externalPaymentLinks.map(link => (
+              <Button key={link.provider} asChild variant="outline">
+                <a href={link.url} target="_blank" rel="noopener noreferrer">Pagar con {externalPaymentNames[link.provider]}</a>
+              </Button>
+            ))}
+          </div>
+        </section>
       )}
       {token && (
         <Button className="mt-6" variant="outline" disabled={loading} onClick={() => void refresh()}>

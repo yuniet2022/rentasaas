@@ -1064,6 +1064,9 @@ const canSendBookingWhatsApp = `b.source = 'booking' AND b.payment_collector = '
   AND b.charge_currency IS NOT NULL AND b.total_price > 0
   AND b.status IN ('pending', 'confirmed') AND b.check_out >= CURRENT_DATE`;
 
+const bookingPaymentLinks = require('./booking-payment-links');
+bookingPaymentLinks.routes(app, authenticateToken, requireRole);
+
 // List bookings visible to the authenticated user.
 app.get('/api/bookings', authenticateToken, async (req, res) => {
   try {
@@ -1074,7 +1077,11 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
                 SELECT json_agg(json_build_object('id', paid.id, 'amount', paid.amount, 'currency', paid.currency, 'paidAt', paid.paid_at)
                                 ORDER BY paid.paid_at DESC NULLS LAST, paid.id DESC)
                 FROM payments paid WHERE paid.booking_id=b.id AND paid.status='completed'
-              ) END AS confirmed_payments
+              ) END AS confirmed_payments,
+              CASE WHEN $1='owner' THEN (
+                SELECT json_agg(json_build_object('provider', l.provider, 'url', l.url) ORDER BY l.provider)
+                FROM booking_payment_links l WHERE l.booking_id=b.id AND l.owner_id=p.owner_id
+              ) END AS external_links
        FROM bookings b
        JOIN properties p ON b.property_id = p.id
        LEFT JOIN owner_whatsapp_accounts w ON w.owner_id=p.owner_id AND $1='owner'
@@ -1106,6 +1113,7 @@ app.get('/api/bookings', authenticateToken, async (req, res) => {
       paymentStatus: b.payment_status,
       ...(req.user.role === 'owner' ? {
         confirmedPayments: b.confirmed_payments ?? [],
+        externalPaymentLinks: b.external_links ?? [],
         whatsappStatus: b.whatsapp_status,
         stripeTestStatus: b.stripe_test_status,
         canSendWhatsApp: b.whatsapp_eligible,
@@ -1188,11 +1196,12 @@ app.get('/api/guest-booking', authenticateGuestLink, async (req, res, next) => {
     if (!result.rowCount) {
       return res.status(404).json({ error: 'Reserva no disponible' });
     }
-    const [stripeAvailable, stripeTestStatus] = await Promise.all([
+    const [stripeAvailable, stripeTestStatus, externalPaymentLinks] = await Promise.all([
       guestStripe.available(req.guestBookingId),
       guestStripe.mode === 'test' ? guestStripe.status(req.guestBookingId) : null,
+      bookingPaymentLinks.guestLinks(req.guestBookingId),
     ]);
-    res.json({ ...result.rows[0], stripeAvailable, stripeMode: guestStripe.mode, stripeTestStatus });
+    res.json({ ...result.rows[0], stripeAvailable, stripeMode: guestStripe.mode, stripeTestStatus, externalPaymentLinks });
   } catch (error) {
     next(error);
   }
@@ -1954,6 +1963,7 @@ app.get('/api/ready', async (_req, res) => {
          AND to_regclass('owner_whatsapp_accounts') IS NOT NULL
          AND to_regclass('owner_stripe_accounts') IS NOT NULL
          AND to_regclass('guest_stripe_checkouts') IS NOT NULL
+         AND to_regclass('booking_payment_links') IS NOT NULL
          AND (SELECT count(*)=2 FROM information_schema.columns WHERE table_schema=current_schema()
            AND table_name='guest_stripe_checkouts' AND column_name IN ('mode','payment_intent_id'))
        AND (SELECT count(*)=4 FROM information_schema.columns

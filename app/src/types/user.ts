@@ -76,6 +76,13 @@ export type StripeTestStatus = keyof typeof stripeTestLabels;
 
 export type BookingWhatsAppStatus = 'pending' | 'sending' | 'accepted' | 'failed' | 'unknown';
 
+export const externalPaymentNames = { paypal: 'PayPal', mercadopago: 'Mercado Pago', webpay: 'Transbank Webpay.cl' };
+export type ExternalPaymentProvider = keyof typeof externalPaymentNames;
+export interface ExternalPaymentLink {
+  provider: ExternalPaymentProvider;
+  url: string;
+}
+
 export interface Booking {
   id: string;
   propertyId: string | number;
@@ -93,6 +100,7 @@ export interface Booking {
   paymentStatus?: string;
   whatsappStatus?: BookingWhatsAppStatus | null;
   stripeTestStatus?: StripeTestStatus | null;
+  externalPaymentLinks?: ExternalPaymentLink[];
   whatsappConfigured?: boolean;
   canSendWhatsApp?: boolean;
   confirmedPayments?: { id: number; amount: number | string; currency: string | null; paidAt: string | null }[];

@@ -50,6 +50,8 @@ docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
   < ../../backend/migrations/guest-stripe-production.sql
 docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
   < ../../backend/migrations/owner-whatsapp.sql
+docker compose exec -T db psql -U rentasaas -d rentasaas -v ON_ERROR_STOP=1 -1 \
+  < ../../backend/migrations/booking-payment-links.sql
 docker compose up -d --build --wait
 ```
 
@@ -103,3 +105,12 @@ y los eventos `checkout.session.completed`, `checkout.session.async_payment_succ
 `STRIPE_CONNECT_WEBHOOK_SECRET`. Tras verificar el entorno del proveedor, configura
 `STRIPE_GUEST_LIVE_ENABLED=true` y aplica el Compose. Este interruptor habilita únicamente
 Checkout del enlace privado con la cuenta de cada dueño.
+
+
+### Ofrecer enlaces de pago externos
+
+En **Reservas → Enlaces de pago**, el dueño pega enlaces oficiales creados en sus cuentas
+de PayPal Empresas para USD, o de Mercado Pago Chile y Transbank Webpay.cl para CLP.
+Cada enlace se guarda en la reserva y se muestra desde el enlace privado del huésped.
+Revisa el importe antes de publicar y confirma el abono en el portal del proveedor.
+Retirar el enlace de Rentasaas no lo cancela en la plataforma de pago.

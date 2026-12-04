@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ReservationPaymentLinks from './ReservationPaymentLinks';
 import ReservationForm from '@/components/ReservationForm';
 import { Button } from '@/components/ui/button';
 import { formatChargeAmount, paymentStatusLabels, stripeTestLabels, type Booking } from '@/types/user';
@@ -123,6 +124,7 @@ export default function OwnerReservations() {
               }}>Rechazar</Button>
             </div>
           )}
+          <ReservationPaymentLinks booking={booking} refresh={fetchBookings} />
         </article>
       ))}
     </div>

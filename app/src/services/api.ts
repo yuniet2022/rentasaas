@@ -1,4 +1,4 @@
-import type { BookingInput, ChargeCurrency, PaymentCollector, StripeTestStatus } from '@/types/user';
+import type { BookingInput, ChargeCurrency, PaymentCollector, StripeTestStatus, ExternalPaymentLink, ExternalPaymentProvider } from '@/types/user';
 // API Service for Lifty Life Backend
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001/api';
@@ -46,6 +46,7 @@ export interface GuestBooking {
   stripeAvailable: boolean;
   stripeMode: 'test' | 'live';
   stripeTestStatus: StripeTestStatus | null;
+  externalPaymentLinks?: ExternalPaymentLink[];
 }
 
 export const guestBookingAPI = {
@@ -283,6 +284,9 @@ export const suppliesAPI = {
 // ==================== BOOKINGS API ====================
 
 export const bookingsAPI = {
+  setPaymentLink: (id: string, provider: ExternalPaymentProvider, url: string | null) =>
+    fetchAPI(`/bookings/${id}/payment-links/${provider}`, { method: 'PUT', body: JSON.stringify({ url }) }),
+
   sendWhatsApp: (id: string) => fetchAPI(`/bookings/${id}/whatsapp`, {
     method: 'POST',
     body: JSON.stringify({ whatsappOptIn: true }),
